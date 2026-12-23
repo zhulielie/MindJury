@@ -1,0 +1,103 @@
+{
+  "title": "Should a 3-Person Indie SaaS Migrate from SQLite to PostgreSQL at 5,000 DAU?",
+  "subtitle": "5-seat blind engineering roundtable · Single NVMe VPS (14 GB WAL) · 6 months cash runway · 3 mid-market pilots active",
+  "vote_label": "4 Hold & Fix vs 1 Migrate Now",
+  "verdict_headline": "Defer the PostgreSQL migration for 90 days — isolate CSV bulk imports, audit WAL checkpoint stalls, and protect engineering focus to close your 3 mid-market pilots first.",
+  "verdict_detail": "Four of five models independently concluded that 5,000 DAU (~40-180 write req/s) is well below SQLite WAL limits. Twice-weekly SQLITE_BUSY spikes are a batch-write and checkpoint-hygiene problem fixable in 2-3 days, whereas migrating mid-pilot risks exposing hidden N+1 network latency and burning 2-4 weeks of scarce runway.",
+  "consensus": [
+    {
+      "title": "0.3% twice-weekly SQLITE_BUSY during CSV uploads is not a true SQLite scaling ceiling",
+      "detail": "Even the contrarian seat agrees 14 GB and ~40 steady TPS are manageable on NVMe; the acute trigger is mixing 50k-row synchronous bulk imports with interactive API writes."
+    },
+    {
+      "title": "Runway and pilot conversion outrank speculative infrastructure purity",
+      "detail": "With 6 months of cash and 2 engineers, any multi-week rewrite without direct revenue impact carries asymmetric survival risk."
+    },
+    {
+      "title": "Set an objective, metric-backed migration trigger rather than arguing on intuition",
+      "detail": "Whether you migrate in Q3 or next year, tie the decision to measured post-fix p95 write wait (>150ms) or a signed multi-node HA contract requirement."
+    }
+  ],
+  "seat_matrix": [
+    {
+      "slug": "gpt",
+      "score": "3.5/10",
+      "stance": "Hold & Chunk Writes",
+      "highlight": "Enforce single-writer Go pool (`SetMaxOpenConns(1)`), `BEGIN IMMEDIATE`, and 500-row CSV batches with 15ms yields; avoids a 3-4 week dialect/pooling detour."
+    },
+    {
+      "slug": "claude",
+      "score": "4.0/10",
+      "stance": "Defer 90d + Prep Seam",
+      "highlight": "Caught **enterprise compliance / PITR blindspot**: ship Litestream WAL backups now and ban new SQLite-only SQL so a future migration stays cheap."
+    },
+    {
+      "slug": "gemini",
+      "score": "6.5/10",
+      "stance": "Migrate Now (Contrarian)",
+      "highlight": "Argues a **15-min Sunday maintenance window** + managed Postgres takes 5-7 days, eliminating compounding feature tax (JSONB, GIN, pgvector, horizontal app nodes)."
+    },
+    {
+      "slug": "deepseek",
+      "score": "3.0/10",
+      "stance": "Hard No (Runway First)",
+      "highlight": "Caught **in-process N+1 latency shock** on network Postgres and proposed **per-job SQLite CSV staging files** to eliminate 95% of lock contention in one afternoon."
+    },
+    {
+      "slug": "kimi",
+      "score": "5.0/10",
+      "stance": "Instrument 48h First",
+      "highlight": "Caught **WAL checkpoint starvation blindspot**: unclosed Go `rows.Close()` readers pin WAL snapshots and trigger stop-the-world stalls."
+    }
+  ],
+  "divergences": [
+    {
+      "kind": "blindspot",
+      "label": "Blindspot #1 (DeepSeek R1) · Hidden N+1 Network Latency Tax",
+      "detail": "In-process SQLite reads cost ~0.05ms, masking N+1 loops in API handlers. Moving to managed PostgreSQL adds 1-3ms network RTT per round-trip, which can suddenly degrade p95 latency on cutover day unless every hot handler is audited first."
+    },
+    {
+      "kind": "blindspot",
+      "label": "Blindspot #2 (Kimi K2) · Leaked Readers Blocking WAL Checkpoints",
+      "detail": "Twice-weekly 850ms stalls may stem from long-lived read transactions or unclosed `rows.Close()` calls pinning WAL files past 1 GB rather than write concurrency alone. Measuring WAL size and reader age takes 48 hours and prevents fixing the wrong bottleneck."
+    },
+    {
+      "kind": "blindspot",
+      "label": "Blindspot #3 (Claude Sonnet 4) · Mid-Market PITR & Compliance Checklists",
+      "detail": "Enterprise pilots rarely ask for Postgres by name, but they do ask for documented RPO/RTO and point-in-time recovery. Adding Litestream WAL streaming to object storage closes the compliance gap in half a day."
+    },
+    {
+      "kind": "divergence",
+      "label": "Core Fault Line · 5-Day Sunday Cutover (Gemini) vs 3-4 Week Real-World Cost (GPT / DeepSeek)",
+      "detail": "Gemini rightly notes that a B2B SaaS can tolerate a 15-minute Sunday cutover instead of dual-writes. However, the majority points out that dialect drift, N+1 query regressions, and connection-pooling bugs create tail risk right when both engineers must focus on closing pilots."
+    }
+  ],
+  "host_note": "The council uncovered three operational blindspots a single model easily misses (WAL reader pinning, hidden N+1 RTT regressions, and Litestream compliance). Execute the 4-day SQLite hardening sprint immediately, keep feature velocity focused on the 3 pilots, and revisit Gemini's managed Postgres blueprint once break-even is locked in.",
+  "actions": [
+    {
+      "priority": "P0",
+      "title": "Instrument WAL size, checkpoint stalls, and active reader lifetimes (48h)",
+      "detail": "Log `-wal` file growth, `SQLITE_BUSY` call sites, and audit Go handlers for missing `defer rows.Close()` before touching architecture."
+    },
+    {
+      "priority": "P0",
+      "title": "Isolate CSV bulk imports into staging + 500-row chunked `BEGIN IMMEDIATE` batches",
+      "detail": "Separate write pool (`SetMaxOpenConns(1)`) from read pool, set `PRAGMA busy_timeout=5000`, and yield 15ms between CSV chunks so interactive API writes never starve."
+    },
+    {
+      "priority": "P1",
+      "title": "Enable Litestream continuous WAL backup to S3 and run a restore drill",
+      "detail": "Gives you verifiable point-in-time recovery (RPO < 5s) for mid-market security questionnaires in half a day."
+    },
+    {
+      "priority": "P2",
+      "title": "Add a SQL portability guardrail & hard Day-90 Postgres trigger",
+      "detail": "Avoid new SQLite-only SQL extensions; trigger a planned Sunday managed-Postgres cutover if non-batch p95 write wait exceeds 150ms or a signed contract mandates multi-node HA."
+    }
+  ],
+  "dont_do": [
+    "Do not start a zero-downtime dual-write Postgres migration during a 6-month runway sprint.",
+    "Do not introduce Kafka, Redis Streams, or microservice queues just to throttle twice-weekly CSV uploads.",
+    "Do not switch databases without first profiling for N+1 queries hidden by local NVMe read latency."
+  ]
+}

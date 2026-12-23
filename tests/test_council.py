@@ -1,0 +1,876 @@
+# -*- coding: utf-8 -*-
+"""
+Comprehensive local unit tests for multi-ai-council (100% offline, stdlib only).
+Tests all 3 adapters (openai-compat, anthropic, cli), --doctor, auto-skip vs --strict,
+external PII guard, anonymized --debate-from, automatic HTML rendering, bilingual UI,
+XSS escaping, error key redaction, and path-traversal protection.
+"""
+from __future__ import annotations
+
+import http.server
+import io
+import json
+import os
+import socketserver
+import sys
+import tempfile
+import threading
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+SCRIPTS_DIR = REPO_ROOT / "scripts"
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+import council  # noqa: E402
+import render_report  # noqa: E402
+
+
+class MockLLMHandler(http.server.BaseHTTPRequestHandler):
+    """Local mock server simulating OpenAI-compatible and Anthropic endpoints."""
+
+    def log_message(self, format: str, *args) -> None:  # noqa: A002
+        return
+
+    def do_POST(self) -> None:  # noqa: N802
+        length = int(self.headers.get("Content-Length", "0"))
+        raw_body = self.rfile.read(length).decode("utf-8", errors="replace")
+        payload = json.loads(raw_body) if raw_body else {}
+
+        # Track headers & request payload on server for assertions
+        self.server.received_requests.append(  # type: ignore[attr-defined]
+            {
+                "path": self.path,
+                "headers": {k.lower(): v for k, v in self.headers.items()},
+                "body": payload,
+            }
+        )
+
+        # OpenAI-compatible chat completions
+        if self.path == "/v1/chat/completions":
+            model = payload.get("model", "")
+            auth = self.headers.get("Authorization", "")
+            if model == "fail-secret-echo":
+                # Deliberately echo secret back in 401 error body to verify redaction
+                err = json.dumps({"error": f"Invalid key received: {auth}"}).encode("utf-8")
+                self.send_response(401)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(err)))
+                self.end_headers()
+                self.wfile.write(err)
+                return
+
+            if model == "parts-model":
+                resp_obj = {
+                    "choices": [
+                        {
+                            "message": {
+                                "content": [
+                                    {"type": "text", "text": "Part one. "},
+                                    {"type": "text", "text": "Part two from list content."},
+                                ]
+                            }
+                        }
+                    ]
+                }
+            else:
+                effort = payload.get("reasoning_effort", "none")
+                resp_obj = {
+                    "choices": [
+                        {
+                            "message": {
+                                "content": f"### Mock OpenAI ({model})\nEffort={effort}\nVerdict: Ship the staged fix."
+                            }
+                        }
+                    ]
+                }
+            out = json.dumps(resp_obj).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(out)))
+            self.end_headers()
+            self.wfile.write(out)
+            return
+
+        # Anthropic /v1/messages
+        if self.path == "/v1/messages":
+            api_key = self.headers.get("x-api-key", "")
+            if payload.get("model") == "claude-fail":
+                err = json.dumps({"error": f"Bad x-api-key {api_key}"}).encode("utf-8")
+                self.send_response(403)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(err)))
+                self.end_headers()
+                self.wfile.write(err)
+                return
+
+            resp_obj = {
+                "id": "msg_mock_1",
+                "type": "message",
+                "content": [
+                    {"type": "thinking", "thinking": "Internal reasoning hidden from final answer."},
+                    {"type": "text", "text": "### Mock Anthropic\nVerdict: Add PITR backups first."},
+                ],
+            }
+            out = json.dumps(resp_obj).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(out)))
+            self.end_headers()
+            self.wfile.write(out)
+            return
+
+        self.send_response(404)
+        self.end_headers()
+
+
+class ReusableThreadingServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
+MOCK_CLI_SCRIPT = r"""
+import os
+import sys
+from pathlib import Path
+
+mode = sys.argv[1]
+if mode == "stdin_stdout":
+    data = sys.stdin.read()
+    # Confirm we run inside an isolated empty working directory
+    cwd_files = [p.name for p in Path.cwd().iterdir()]
+    print(f"### Mock CLI stdout\nModel={sys.argv[2]}\nLen={len(data)}\nCwdEmpty={len(cwd_files) == 0}")
+elif mode == "file_to_file":
+    in_path = Path(sys.argv[2])
+    out_path = Path(sys.argv[3])
+    txt = in_path.read_text(encoding="utf-8")
+    out_path.write_text(f"### Mock CLI file\nReceived={len(txt)} chars\nSafeArg={sys.argv[4]}", encoding="utf-8")
+elif mode == "sleep":
+    import subprocess
+    import time
+    # Spawn a grandchild process holding inherited stdout/stderr pipes to test tree cleanup
+    subprocess.Popen([sys.executable, "-c", "import time; time.sleep(10)"])
+    time.sleep(5)
+"""
+
+
+class CouncilTestSuite(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.server = ReusableThreadingServer(("127.0.0.1", 0), MockLLMHandler)
+        cls.server.received_requests = []  # type: ignore[attr-defined]
+        cls.port = cls.server.server_address[1]
+        cls.base_url = f"http://127.0.0.1:{cls.port}"
+        cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
+        cls.thread.start()
+
+        cls.tmp_root = tempfile.TemporaryDirectory(prefix="council_test_")
+        cls.tmp_path = Path(cls.tmp_root.name)
+        cls.mock_cli = cls.tmp_path / "mock_cli.py"
+        cls.mock_cli.write_text(MOCK_CLI_SCRIPT, encoding="utf-8")
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.server.shutdown()
+        cls.server.server_close()
+        cls.tmp_root.cleanup()
+
+    def setUp(self) -> None:
+        self.server.received_requests.clear()  # type: ignore[attr-defined]
+        self._env_backup = os.environ.copy()
+
+    def tearDown(self) -> None:
+        os.environ.clear()
+        os.environ.update(self._env_backup)
+
+    def _run_cli(self, args: list[str]) -> tuple[int, str, str]:
+        out_buf = io.StringIO()
+        err_buf = io.StringIO()
+        with redirect_stdout(out_buf), redirect_stderr(err_buf):
+            rc = council.main(args)
+        return rc, out_buf.getvalue(), err_buf.getvalue()
+
+    def _write_config(self, cfg: dict, name: str = "cfg.json") -> Path:
+        p = self.tmp_path / name
+        p.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+        return p
+
+    def test_all_three_adapters_parallel_and_auto_html(self) -> None:
+        os.environ["TEST_OPENAI_KEY"] = "sk-test-openai-secret-9999"
+        os.environ["TEST_ANTHROPIC_KEY"] = "sk-ant-test-secret-8888"
+
+        cfg = {
+            "default_preset": "all",
+            "presets": {
+                "all": ["oai", "oai_parts", "local_ollama", "claude", "cli_stdin", "cli_file"]
+            },
+            "seats": {
+                "oai": {
+                    "label": "OpenAI Compat Seat",
+                    "adapter": "openai-compat",
+                    "base_url": f"{self.base_url}/v1",
+                    "api_key_env": "TEST_OPENAI_KEY",
+                    "model": "mock-gpt",
+                    "efforts": ["low", "medium", "high"],
+                    "default_effort": "medium",
+                    "extra_headers": {"X-Custom-Seat": "council-test"},
+                },
+                "oai_parts": {
+                    "label": "List Content Seat",
+                    "adapter": "openai-compat",
+                    "base_url": f"{self.base_url}/v1",
+                    "api_key_env": "TEST_OPENAI_KEY",
+                    "model": "parts-model",
+                },
+                "local_ollama": {
+                    "label": "Local Keyless Seat",
+                    "adapter": "openai-compat",
+                    "base_url": f"{self.base_url}/v1",
+                    "model": "llama-local",
+                },
+                "claude": {
+                    "label": "Anthropic Seat",
+                    "adapter": "anthropic",
+                    "base_url": self.base_url,
+                    "api_key_env": "TEST_ANTHROPIC_KEY",
+                    "model": "claude-mock",
+                    "max_tokens": 1024,
+                },
+                "cli_stdin": {
+                    "label": "CLI Stdin Seat",
+                    "adapter": "cli",
+                    "command": [sys.executable, str(self.mock_cli), "stdin_stdout", "{model}"],
+                    "model": "cli-m1",
+                    "input_mode": "stdin",
+                    "output_mode": "stdout",
+                },
+                "cli_file": {
+                    "label": "CLI File Seat",
+                    "adapter": "cli",
+                    "command": [
+                        sys.executable,
+                        str(self.mock_cli),
+                        "file_to_file",
+                        "{prompt_file}",
+                        "{output_file}",
+                        "safe&echo_not_executed",
+                    ],
+                    "model": "cli-m2",
+                    "input_mode": "file",
+                    "output_mode": "file",
+                },
+            },
+        }
+        cfg_path = self._write_config(cfg, "all_adapters.json")
+        out_dir = self.tmp_path / "run_all"
+
+        rc, stdout, stderr = self._run_cli(
+            [
+                "--config",
+                str(cfg_path),
+                "--effort",
+                "high",
+                "--prompt",
+                "Evaluate our database architecture.",
+                "--out-dir",
+                str(out_dir),
+                "--no-pii-check",
+            ]
+        )
+        self.assertEqual(rc, 0, f"stderr={stderr}\nstdout={stdout}")
+        self.assertTrue((out_dir / "summary.json").exists())
+        self.assertTrue((out_dir / "report.html").exists())
+
+        summary = json.loads((out_dir / "summary.json").read_text(encoding="utf-8"))
+        self.assertEqual(summary["seats_requested"], 6)
+        self.assertEqual(summary["seats_succeeded"], 6)
+
+        # Verify OpenAI reasoning_effort & extra_headers
+        oai_txt = (out_dir / "oai.md").read_text(encoding="utf-8")
+        self.assertIn("Effort=high", oai_txt)
+        self.assertIn("Part two from list content.", (out_dir / "oai_parts.md").read_text(encoding="utf-8"))
+
+        # Verify Anthropic strips thinking block and returns text block
+        claude_txt = (out_dir / "claude.md").read_text(encoding="utf-8")
+        self.assertIn("Add PITR backups first", claude_txt)
+        self.assertNotIn("Internal reasoning hidden", claude_txt)
+
+        # Verify CLI isolated cwd and shell=False literal metacharacter preservation
+        cli_stdin_txt = (out_dir / "cli_stdin.md").read_text(encoding="utf-8")
+        self.assertIn("CwdEmpty=True", cli_stdin_txt)
+        cli_file_txt = (out_dir / "cli_file.md").read_text(encoding="utf-8")
+        self.assertIn("SafeArg=safe&echo_not_executed", cli_file_txt)
+
+        # Verify custom header arrived at server
+        oai_reqs = [r for r in self.server.received_requests if r["body"].get("model") == "mock-gpt"]  # type: ignore[attr-defined]
+        self.assertEqual(oai_reqs[0]["headers"].get("x-custom-seat"), "council-test")
+
+    def test_doctor_and_autoskip_and_strict(self) -> None:
+        os.environ["PRESENT_KEY"] = "sk-present-12345"
+        os.environ.pop("MISSING_KEY", None)
+
+        cfg = {
+            "default_preset": "mix",
+            "presets": {"mix": ["ready_http", "missing_env", "missing_cli", "dead_local"]},
+            "seats": {
+                "ready_http": {
+                    "label": "Ready Seat",
+                    "adapter": "openai-compat",
+                    "base_url": f"{self.base_url}/v1",
+                    "api_key_env": "PRESENT_KEY",
+                    "model": "mock-gpt",
+                },
+                "missing_env": {
+                    "label": "Missing Env Seat",
+                    "adapter": "anthropic",
+                    "base_url": self.base_url,
+                    "api_key_env": "MISSING_KEY",
+                    "model": "claude-mock",
+                    "hint": "Export MISSING_KEY first",
+                },
+                "missing_cli": {
+                    "label": "Missing Binary Seat",
+                    "adapter": "cli",
+                    "command": ["nonexistent_binary_xyz_9999", "-p"],
+                    "model": "none",
+                },
+                "dead_local": {
+                    "label": "Unreachable Local Seat",
+                    "adapter": "openai-compat",
+                    "base_url": "http://127.0.0.1:1/v1",
+                    "model": "local-x",
+                },
+            },
+        }
+        cfg_path = self._write_config(cfg, "doctor_cfg.json")
+
+        # --doctor should return 0 (1/4 ready) and report READY + MISSING
+        rc_doc, out_doc, _ = self._run_cli(["--config", str(cfg_path), "--doctor"])
+        self.assertEqual(rc_doc, 0)
+        self.assertIn("READY", out_doc)
+        self.assertIn("MISSING", out_doc)
+        self.assertIn("Ready seats: 1/4", out_doc)
+
+        # Default auto-skip runs the 1 ready seat and skips the 3 missing ones
+        out_dir = self.tmp_path / "run_autoskip"
+        rc_auto, out_auto, _ = self._run_cli(
+            [
+                "--config",
+                str(cfg_path),
+                "--prompt",
+                "Test auto-skip",
+                "--out-dir",
+                str(out_dir),
+                "--no-pii-check",
+                "--no-html",
+            ]
+        )
+        self.assertEqual(rc_auto, 0)
+        self.assertIn("[SKIP", out_auto)
+        self.assertFalse((out_dir / "report.html").exists())
+        summary = json.loads((out_dir / "summary.json").read_text(encoding="utf-8"))
+        self.assertEqual(summary["seats_succeeded"], 1)
+        self.assertEqual(len(summary["seats_skipped"]), 3)
+
+        # --strict must fail with exit code 2
+        rc_strict, _, err_strict = self._run_cli(
+            [
+                "--config",
+                str(cfg_path),
+                "--strict",
+                "--prompt",
+                "Strict mode test",
+                "--no-pii-check",
+            ]
+        )
+        self.assertEqual(rc_strict, 2)
+        self.assertIn("--strict", err_strict)
+
+        # Zero ready seats -> exit code 2 with --doctor hint
+        os.environ.pop("PRESENT_KEY", None)
+        rc_zero, _, err_zero = self._run_cli(
+            ["--config", str(cfg_path), "--prompt", "No ready seats", "--no-pii-check"]
+        )
+        self.assertEqual(rc_zero, 2)
+        self.assertIn("--doctor", err_zero)
+
+    def test_error_secret_redaction(self) -> None:
+        secret_oai = "sk-super-secret-token-ABC123456"
+        secret_ant = "sk-ant-super-secret-XYZ987654"
+        os.environ["SECRET_OAI"] = secret_oai
+        os.environ["SECRET_ANT"] = secret_ant
+
+        cfg = {
+            "default_preset": "fail",
+            "presets": {"fail": ["oai_err", "ant_err"]},
+            "seats": {
+                "oai_err": {
+                    "label": "OAI Error",
+                    "adapter": "openai-compat",
+                    "base_url": f"{self.base_url}/v1",
+                    "api_key_env": "SECRET_OAI",
+                    "model": "fail-secret-echo",
+                },
+                "ant_err": {
+                    "label": "ANT Error",
+                    "adapter": "anthropic",
+                    "base_url": self.base_url,
+                    "api_key_env": "SECRET_ANT",
+                    "model": "claude-fail",
+                },
+            },
+        }
+        cfg_path = self._write_config(cfg, "err_cfg.json")
+        out_dir = self.tmp_path / "run_err"
+        rc, stdout, stderr = self._run_cli(
+            [
+                "--config",
+                str(cfg_path),
+                "--prompt",
+                "Trigger error redaction",
+                "--out-dir",
+                str(out_dir),
+                "--no-pii-check",
+            ]
+        )
+        self.assertEqual(rc, 1)
+        combined = stdout + stderr + (out_dir / "summary.json").read_text(encoding="utf-8")
+        combined += (out_dir / "oai_err.stderr.log").read_text(encoding="utf-8")
+        combined += (out_dir / "ant_err.stderr.log").read_text(encoding="utf-8")
+        self.assertNotIn(secret_oai, combined)
+        self.assertNotIn(secret_ant, combined)
+        self.assertIn("[REDACTED]", combined)
+
+    def test_external_pii_guard(self) -> None:
+        os.environ["PII_KEY"] = "sk-pii-test"
+        pii_file = self.tmp_path / "my_pii.txt"
+        pii_file.write_text("# comment line\nAcme Secret Corp\n555-0199\n", encoding="utf-8")
+
+        cfg = {
+            "default_preset": "one",
+            "presets": {"one": ["s1"]},
+            "seats": {
+                "s1": {
+                    "label": "Seat 1",
+                    "adapter": "openai-compat",
+                    "base_url": f"{self.base_url}/v1",
+                    "api_key_env": "PII_KEY",
+                    "model": "mock-gpt",
+                }
+            },
+        }
+        cfg_path = self._write_config(cfg, "pii_cfg.json")
+
+        # Case-insensitive hit via --pii-file blocks dispatch (exit 3) and never prints raw secret
+        rc, _, err = self._run_cli(
+            [
+                "--config",
+                str(cfg_path),
+                "--pii-file",
+                str(pii_file),
+                "--prompt",
+                "Should acme secret corp acquire a competitor?",
+            ]
+        )
+        self.assertEqual(rc, 3)
+        self.assertIn("PII_GUARD_BLOCKED", err)
+        self.assertNotIn("Acme Secret Corp", err)
+        self.assertEqual(len(self.server.received_requests), 0)  # type: ignore[attr-defined]
+
+        # Extra forbidden term hit
+        rc2, _, err2 = self._run_cli(
+            [
+                "--config",
+                str(cfg_path),
+                "--extra-forbidden",
+                "ProjectOrion",
+                "--prompt",
+                "Review ProjectOrion budget.",
+            ]
+        )
+        self.assertEqual(rc2, 3)
+        self.assertIn("PII_GUARD_BLOCKED", err2)
+
+    def test_debate_from_anonymizes_peer_labels(self) -> None:
+        os.environ["DEBATE_KEY"] = "sk-debate-key"
+        r1_dir = self.tmp_path / "r1"
+        r1_dir.mkdir(exist_ok=True)
+        (r1_dir / "alpha.md").write_text("Alpha argues stay on SQLite.", encoding="utf-8")
+        (r1_dir / "beta.md").write_text("Beta argues migrate to Postgres.", encoding="utf-8")
+        (r1_dir / "summary.json").write_text(
+            json.dumps(
+                {
+                    "results": [
+                        {"slug": "alpha", "label": "UniqueBrandAlpha", "ok": True, "md_path": "alpha.md"},
+                        {"slug": "beta", "label": "UniqueBrandBeta", "ok": True, "md_path": "beta.md"},
+                    ]
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        cfg = {
+            "default_preset": "one",
+            "presets": {"one": ["debater"]},
+            "seats": {
+                "debater": {
+                    "label": "Debater",
+                    "adapter": "openai-compat",
+                    "base_url": f"{self.base_url}/v1",
+                    "api_key_env": "DEBATE_KEY",
+                    "model": "mock-gpt",
+                }
+            },
+        }
+        cfg_path = self._write_config(cfg, "debate_cfg.json")
+        r2_dir = self.tmp_path / "r2"
+
+        rc, _, stderr = self._run_cli(
+            [
+                "--config",
+                str(cfg_path),
+                "--debate-from",
+                str(r1_dir),
+                "--prompt",
+                "Focus on cash runway.",
+                "--out-dir",
+                str(r2_dir),
+                "--no-pii-check",
+            ]
+        )
+        self.assertEqual(rc, 0, stderr)
+        sent = (r2_dir / "prompt_sent.txt").read_text(encoding="utf-8")
+        self.assertIn("--- Seat 1 ---", sent)
+        self.assertIn("--- Seat 2 ---", sent)
+        self.assertNotIn("UniqueBrandAlpha", sent)
+        self.assertNotIn("UniqueBrandBeta", sent)
+        self.assertIn("Focus on cash runway.", sent)
+
+        # Verify Round-2 2,500-char excerpt cap
+        long_dir = self.tmp_path / "r1_long"
+        long_dir.mkdir(exist_ok=True)
+        (long_dir / "big.md").write_text("A" * 2500 + "SHOULD_BE_TRUNCATED", encoding="utf-8")
+        debate_txt = council.build_debate_prompt(long_dir, "")
+        self.assertIn("A" * 2500, debate_txt)
+        self.assertNotIn("SHOULD_BE_TRUNCATED", debate_txt)
+
+    def test_cli_timeout_handling(self) -> None:
+        cfg = {
+            "default_preset": "slow",
+            "presets": {"slow": ["sleeper"]},
+            "seats": {
+                "sleeper": {
+                    "label": "Slow CLI",
+                    "adapter": "cli",
+                    "command": [sys.executable, str(self.mock_cli), "sleep"],
+                    "model": "slow",
+                    "input_mode": "stdin",
+                    "output_mode": "stdout",
+                }
+            },
+        }
+        cfg_path = self._write_config(cfg, "timeout_cfg.json")
+        out_dir = self.tmp_path / "run_timeout"
+        rc, _, _ = self._run_cli(
+            [
+                "--config",
+                str(cfg_path),
+                "--timeout",
+                "1",
+                "--prompt",
+                "Timeout test",
+                "--out-dir",
+                str(out_dir),
+                "--no-pii-check",
+            ]
+        )
+        self.assertEqual(rc, 1)
+        summary = json.loads((out_dir / "summary.json").read_text(encoding="utf-8"))
+        self.assertEqual(summary["results"][0]["rc"], -9)
+        self.assertIn("timed out", summary["results"][0]["error"])
+
+    def test_render_report_security_bilingual_and_demo(self) -> None:
+        # 1. XSS escaping & path traversal protection
+        sec_dir = self.tmp_path / "sec_report"
+        sec_dir.mkdir(exist_ok=True)
+        outside = self.tmp_path / "secret_outside.txt"
+        outside.write_text("TOP_SECRET_OUTSIDE_FILE", encoding="utf-8")
+
+        (sec_dir / "xss.md").write_text(
+            "Hello <script>alert(1)</script> [bad](javascript:alert(2)) [good](https://example.com)",
+            encoding="utf-8",
+        )
+        (sec_dir / "summary.json").write_text(
+            json.dumps(
+                {
+                    "created_at": "2026-04-10T10:00:00",
+                    "mode": "round1",
+                    "total_elapsed_s": 2.5,
+                    "seats_requested": 2,
+                    "seats_succeeded": 2,
+                    "results": [
+                        {"slug": "xss", "label": "XSS <img src=x>", "ok": True, "elapsed_s": 1.1, "chars": 80, "md_path": "xss.md"},
+                        {"slug": "trav", "label": "Traversal", "ok": True, "elapsed_s": 1.2, "chars": 20, "md_path": "../secret_outside.txt"},
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        html_en = render_report.build_html(sec_dir, {"title": "Safe <script>Title</script>"}, lang="en")
+        self.assertNotIn("<script>alert(1)</script>", html_en)
+        self.assertNotIn('href="javascript:', html_en)
+        self.assertIn("[bad](javascript:alert(2))", html_en)
+        self.assertNotIn("TOP_SECRET_OUTSIDE_FILE", html_en)
+        self.assertIn('lang="en"', html_en)
+        self.assertIn('href="https://example.com"', html_en)
+
+        # 2. Chinese auto-detection
+        html_zh = render_report.build_html(sec_dir, {"title": "中文圆桌会诊测试标题"}, lang="auto")
+        self.assertIn('lang="zh-CN"', html_zh)
+        self.assertIn("多模型圆桌会诊纪要", html_zh)
+
+        # 3. Demo directory renders cleanly
+        demo_dir = REPO_ROOT / "examples" / "demo"
+        demo_syn = json.loads((demo_dir / "synthesis.json").read_text(encoding="utf-8"))
+        demo_html = render_report.build_html(demo_dir, demo_syn, lang="auto")
+        self.assertIn('lang="en"', demo_html)
+        self.assertIn("SQLite to PostgreSQL", demo_html)
+        self.assertIn("GPT-5", demo_html)
+
+    def test_python39_syntax_compatibility(self) -> None:
+        import ast
+
+        for py_file in sorted(REPO_ROOT.rglob("*.py")):
+            src = py_file.read_text(encoding="utf-8")
+            ast.parse(src, filename=str(py_file), feature_version=(3, 9))
+
+    def test_markdown_preserves_decimals_and_parses_ordered_lists(self) -> None:
+        md = "98.5% uptime\n\n3.5/10 rating\n\n1. First item\n2. Second item\n\n1、中文第一项\n2、中文第二项\n"
+        rendered = render_report.md_to_html(md)
+        self.assertIn("<p>98.5% uptime</p>", rendered)
+        self.assertIn("<p>3.5/10 rating</p>", rendered)
+        self.assertIn("<ol><li>First item</li><li>Second item</li></ol>", rendered)
+        self.assertIn("<ol><li>中文第一项</li><li>中文第二项</li></ol>", rendered)
+
+    def test_invalid_default_preset_malformed_port_and_duplicates_rejected(self) -> None:
+        # Invalid default_preset must raise SystemExit instead of falling back to all seats
+        bad_preset_cfg = self._write_config(
+            {
+                "default_preset": "typo_preset",
+                "presets": {"only_one": ["s1"]},
+                "seats": {
+                    "s1": {"label": "S1", "adapter": "openai-compat", "base_url": f"{self.base_url}/v1", "model": "m1"},
+                    "s2": {"label": "S2", "adapter": "openai-compat", "base_url": f"{self.base_url}/v1", "model": "m2"},
+                },
+            },
+            "bad_default_preset.json",
+        )
+        with self.assertRaises(SystemExit):
+            council.load_config(str(bad_preset_cfg))
+
+        # Explicit null or empty string default_preset must also be rejected
+        for bad_val, fname in ((None, "null_default_preset.json"), ("", "empty_default_preset.json")):
+            bad_cfg = self._write_config(
+                {
+                    "default_preset": bad_val,
+                    "presets": {"only_one": ["s1"]},
+                    "seats": {
+                        "s1": {"label": "S1", "adapter": "openai-compat", "base_url": f"{self.base_url}/v1", "model": "m1"},
+                        "s2": {"label": "S2", "adapter": "openai-compat", "base_url": f"{self.base_url}/v1", "model": "m2"},
+                    },
+                },
+                fname,
+            )
+            with self.assertRaises(SystemExit):
+                council.load_config(str(bad_cfg))
+
+        # Malformed port must raise SystemExit during validation
+        bad_port_cfg = self._write_config(
+            {
+                "seats": {
+                    "s1": {"label": "S1", "adapter": "openai-compat", "base_url": "http://127.0.0.1:notaport/v1", "model": "m1"}
+                }
+            },
+            "bad_port.json",
+        )
+        with self.assertRaises(SystemExit):
+            council.load_config(str(bad_port_cfg))
+
+        # Duplicate slugs in --models rejected with exit code 2
+        ok_cfg = self._write_config(
+            {
+                "default_preset": "one",
+                "presets": {"one": ["s1"]},
+                "seats": {
+                    "s1": {"label": "S1", "adapter": "openai-compat", "base_url": f"{self.base_url}/v1", "model": "m1"}
+                },
+            },
+            "dup_test.json",
+        )
+        rc, _, err = self._run_cli(["--config", str(ok_cfg), "--models", "s1,s1", "--prompt", "hi", "--no-pii-check"])
+        self.assertEqual(rc, 2)
+        self.assertIn("Duplicate", err)
+
+    def test_reused_outdir_clears_stale_transcripts_and_relative_cli_output(self) -> None:
+        os.environ["STALE_KEY"] = "sk-stale-test"
+        cfg_ok = self._write_config(
+            {
+                "default_preset": "pair",
+                "presets": {"pair": ["oai", "cli_file"]},
+                "seats": {
+                    "oai": {
+                        "label": "OAI Seat",
+                        "adapter": "openai-compat",
+                        "base_url": f"{self.base_url}/v1",
+                        "api_key_env": "STALE_KEY",
+                        "model": "mock-gpt",
+                    },
+                    "cli_file": {
+                        "label": "CLI File Relative",
+                        "adapter": "cli",
+                        "command": [
+                            sys.executable,
+                            str(self.mock_cli),
+                            "file_to_file",
+                            "{prompt_file}",
+                            "{output_file}",
+                            "ok_arg",
+                        ],
+                        "model": "cli-rel",
+                        "input_mode": "file",
+                        "output_mode": "file",
+                    },
+                },
+            },
+            "rel_ok.json",
+        )
+        # Run 1 using a relative --out-dir from a temp cwd
+        orig_cwd = Path.cwd()
+        try:
+            os.chdir(self.tmp_path)
+            rc1, _, err1 = self._run_cli(
+                ["--config", str(cfg_ok), "--prompt", "First run", "--out-dir", "rel_out", "--no-pii-check"]
+            )
+            self.assertEqual(rc1, 0, err1)
+            self.assertIn("SafeArg=ok_arg", (self.tmp_path / "rel_out" / "cli_file.md").read_text(encoding="utf-8"))
+            self.assertIn("Ship the staged fix", (self.tmp_path / "rel_out" / "oai.md").read_text(encoding="utf-8"))
+
+            # Run 2 in SAME directory where oai fails: stale run-1 text must NOT survive in .md or report.html
+            cfg_fail = self._write_config(
+                {
+                    "default_preset": "pair",
+                    "presets": {"pair": ["oai", "cli_file"]},
+                    "seats": {
+                        "oai": {
+                            "label": "OAI Seat",
+                            "adapter": "openai-compat",
+                            "base_url": f"{self.base_url}/v1",
+                            "api_key_env": "STALE_KEY",
+                            "model": "fail-secret-echo",
+                        },
+                        "cli_file": {
+                            "label": "CLI File Relative",
+                            "adapter": "cli",
+                            "command": [
+                                sys.executable,
+                                str(self.mock_cli),
+                                "file_to_file",
+                                "{prompt_file}",
+                                "{output_file}",
+                                "run2_arg",
+                            ],
+                            "model": "cli-rel",
+                            "input_mode": "file",
+                            "output_mode": "file",
+                        },
+                    },
+                },
+                "rel_fail.json",
+            )
+            rc2, _, _ = self._run_cli(
+                ["--config", str(cfg_fail), "--prompt", "Second run", "--out-dir", "rel_out", "--no-pii-check"]
+            )
+            self.assertEqual(rc2, 0)
+            self.assertEqual((self.tmp_path / "rel_out" / "oai.md").read_text(encoding="utf-8"), "")
+            html_r2 = (self.tmp_path / "rel_out" / "report.html").read_text(encoding="utf-8")
+            self.assertNotIn("Ship the staged fix", html_r2)
+            self.assertIn("SafeArg=run2_arg", html_r2)
+
+            # Run 3 in SAME directory with only cli_file (oai removed): stale oai.md, oai.stderr.log must be removed too
+            self.assertTrue((self.tmp_path / "rel_out" / "oai.stderr.log").exists())
+            rc3, _, err3 = self._run_cli(
+                ["--config", str(cfg_ok), "--models", "cli_file", "--prompt", "Third run", "--out-dir", "rel_out", "--no-pii-check"]
+            )
+            self.assertEqual(rc3, 0, err3)
+            self.assertFalse((self.tmp_path / "rel_out" / "oai.md").exists())
+            self.assertFalse((self.tmp_path / "rel_out" / "oai.stderr.log").exists())
+
+            # Run 4: skipped seat's stale files + stale report.html removed when all remaining seats fail
+            (self.tmp_path / "rel_out" / "oai.md").write_text("STALE_SKIPPED_TEXT", encoding="utf-8")
+            (self.tmp_path / "rel_out" / "oai.stderr.log").write_text("STALE_LOG", encoding="utf-8")
+            os.environ.pop("STALE_KEY", None)
+            rc4, _, _ = self._run_cli(
+                ["--config", str(cfg_fail), "--prompt", "Fourth run", "--out-dir", "rel_out", "--no-pii-check"]
+            )
+            self.assertEqual(rc4, 0)
+            self.assertFalse((self.tmp_path / "rel_out" / "oai.md").exists())
+            self.assertFalse((self.tmp_path / "rel_out" / "oai.stderr.log").exists())
+
+            # Run 5: when all seats fail, stale report.html from prior run must be deleted
+            os.environ["STALE_KEY"] = "sk-stale-test"
+            rc5, _, _ = self._run_cli(
+                ["--config", str(cfg_fail), "--models", "oai", "--prompt", "Fifth run fail", "--out-dir", "rel_out", "--no-pii-check"]
+            )
+            self.assertEqual(rc5, 1)
+            self.assertFalse((self.tmp_path / "rel_out" / "report.html").exists())
+        finally:
+            os.chdir(orig_cwd)
+
+    def test_bom_json_partial_attendance_and_doctor_strict(self) -> None:
+        os.environ["BOM_KEY"] = "sk-bom-test"
+        os.environ.pop("BOM_MISSING", None)
+        bom_cfg = self.tmp_path / "bom_config.json"
+        cfg_obj = {
+            "default_preset": "mix",
+            "presets": {"mix": ["ok_seat", "skip_seat"]},
+            "seats": {
+                "ok_seat": {
+                    "label": "OK Seat",
+                    "adapter": "openai-compat",
+                    "base_url": f"{self.base_url}/v1",
+                    "api_key_env": "BOM_KEY",
+                    "model": "mock-gpt",
+                },
+                "skip_seat": {
+                    "label": "Skipped Seat",
+                    "adapter": "anthropic",
+                    "base_url": self.base_url,
+                    "api_key_env": "BOM_MISSING",
+                    "model": "claude-mock",
+                },
+            },
+        }
+        bom_cfg.write_text("\ufeff" + json.dumps(cfg_obj), encoding="utf-8")
+
+        # --doctor --strict must fail (exit 1) when 1 of 2 seats is missing
+        rc_ds, _, _ = self._run_cli(["--config", str(bom_cfg), "--doctor", "--strict"])
+        self.assertEqual(rc_ds, 1)
+
+        out_dir = self.tmp_path / "bom_out"
+        rc, _, err = self._run_cli(
+            ["--config", str(bom_cfg), "--prompt", "Partial attendance check", "--out-dir", str(out_dir), "--no-pii-check"]
+        )
+        self.assertEqual(rc, 0, err)
+        summary = json.loads((out_dir / "summary.json").read_text(encoding="utf-8"))
+        self.assertEqual(summary["seats_requested"], 2)
+        self.assertEqual(summary["seats_attempted"], 1)
+        self.assertEqual(summary["seats_succeeded"], 1)
+        self.assertEqual(summary["seats_skipped"], ["skip_seat"])
+        report_html = (out_dir / "report.html").read_text(encoding="utf-8")
+        self.assertIn("Seats 1/2 (1 skipped)", report_html)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,64 @@
+{
+  "default_preset": "all",
+  "presets": {
+    "all": ["codex", "claude", "gemini", "ollama"],
+    "cli": ["codex", "claude", "gemini"],
+    "local": ["ollama"]
+  },
+  "seats": {
+    "codex": {
+      "label": "Codex CLI",
+      "adapter": "cli",
+      "command": [
+        "codex",
+        "exec",
+        "-m",
+        "{model}",
+        "--skip-git-repo-check",
+        "-s",
+        "read-only",
+        "-o",
+        "{output_file}",
+        "-"
+      ],
+      "model": "o3",
+      "input_mode": "stdin",
+      "output_mode": "file",
+      "hint": "Install Codex CLI: npm i -g @openai/codex"
+    },
+    "claude": {
+      "label": "Claude Code CLI",
+      "adapter": "cli",
+      "command": [
+        "claude",
+        "-p",
+        "--model",
+        "{model}"
+      ],
+      "model": "sonnet",
+      "input_mode": "stdin",
+      "output_mode": "stdout",
+      "hint": "Install Claude Code CLI: npm i -g @anthropic-ai/claude-code"
+    },
+    "gemini": {
+      "label": "Gemini CLI",
+      "adapter": "cli",
+      "command": [
+        "gemini",
+        "-m",
+        "{model}"
+      ],
+      "model": "gemini-2.5-pro",
+      "input_mode": "stdin",
+      "output_mode": "stdout",
+      "hint": "Install Gemini CLI: npm i -g @google/gemini-cli"
+    },
+    "ollama": {
+      "label": "Ollama Local (Llama 3.3)",
+      "adapter": "openai-compat",
+      "base_url": "http://127.0.0.1:11434/v1",
+      "model": "llama3.3",
+      "hint": "Start Ollama locally: ollama serve && ollama pull llama3.3"
+    }
+  }
+}

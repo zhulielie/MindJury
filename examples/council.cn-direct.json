@@ -1,0 +1,41 @@
+{
+  "default_preset": "four",
+  "presets": {
+    "fast": ["deepseek", "kimi", "glm"],
+    "four": ["deepseek", "kimi", "glm", "doubao"]
+  },
+  "seats": {
+    "deepseek": {
+      "label": "DeepSeek Reasoner",
+      "adapter": "openai-compat",
+      "base_url": "https://api.deepseek.com/v1",
+      "api_key_env": "DEEPSEEK_API_KEY",
+      "model": "deepseek-reasoner",
+      "hint": "Set DEEPSEEK_API_KEY (https://platform.deepseek.com/)"
+    },
+    "kimi": {
+      "label": "Kimi K2 (Moonshot)",
+      "adapter": "openai-compat",
+      "base_url": "https://api.moonshot.cn/v1",
+      "api_key_env": "MOONSHOT_API_KEY",
+      "model": "kimi-k2-0711-preview",
+      "hint": "Set MOONSHOT_API_KEY (https://platform.moonshot.cn/)"
+    },
+    "glm": {
+      "label": "GLM-4.5 (Zhipu)",
+      "adapter": "openai-compat",
+      "base_url": "https://open.bigmodel.cn/api/paas/v4",
+      "api_key_env": "ZHIPU_API_KEY",
+      "model": "glm-4.5",
+      "hint": "Set ZHIPU_API_KEY (https://open.bigmodel.cn/)"
+    },
+    "doubao": {
+      "label": "Doubao (Volcengine Ark)",
+      "adapter": "openai-compat",
+      "base_url": "https://ark.cn-beijing.volces.com/api/v3",
+      "api_key_env": "ARK_API_KEY",
+      "model": "doubao-seed-1-6-250615",
+      "hint": "Set ARK_API_KEY (https://console.volcengine.com/ark) — or replace model with your ep-... endpoint ID"
+    }
+  }
+}

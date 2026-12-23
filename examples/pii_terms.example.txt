@@ -1,0 +1,11 @@
+# Copy this file to ~/.config/multi-ai-council/pii_terms.txt
+# (or pass --pii-file path/to/your_pii_terms.txt)
+#
+# One sensitive term per line. Blank lines and lines starting with '#' are ignored.
+# ASCII terms are matched case-insensitively; non-ASCII terms are matched verbatim.
+
+Acme Holdings LLC
+Jane Doe
+555-0199
+TAX-ID-EXAMPLE-9988
+INTERNAL-PROJECT-CODENAME

@@ -1,0 +1,12 @@
+[Roundtable Ground Rules]
+1. Do not invoke external tools, browse the web, execute commands, or read/write files. Answer directly in plain Markdown text.
+2. Skip flattery and filler. State a clear position/score, call out the biggest real risks or blindspots, and give concrete next steps concisely.
+
+# Decision Brief: SQLite -> PostgreSQL Migration at 5,000 DAU?
+
+- **Team**: 3-person B2B SaaS (2 full-stack engineers + 1 founder handling sales/support).
+- **Runway**: 6 months of cash left; targeting break-even in 4 months via 3 mid-market deals currently in pilot.
+- **Current Stack**: Single Go API server on an 8 vCPU / 32 GB NVMe VPS running SQLite in WAL mode (`journal_mode=WAL`, `synchronous=NORMAL`).
+- **Database Size & Load**: 14 GB single database file, 5,000 DAU, ~40 req/s steady writes, spiking to ~180 write req/s during morning webhook syncs and customer CSV bulk imports (10k-50k rows per upload).
+- **Pain Point**: Twice a week during large CSV imports, p99 write latency spikes to 850ms and 0.3% of concurrent API writes return `SQLITE_BUSY`.
+- **Question**: Should we migrate to managed PostgreSQL right now (score 1 = definitely stay on SQLite, 10 = migrate immediately), or fix SQLite contention first? Identify our biggest blindspot and give concrete 30-day actions.

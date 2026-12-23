@@ -1,0 +1,73 @@
+{
+  "created_at": "2026-04-10T09:30:00",
+  "mode": "round1",
+  "config_source": "council.openrouter.json",
+  "out_dir": ".",
+  "total_elapsed_s": 38.4,
+  "seats_requested": 5,
+  "seats_attempted": 5,
+  "seats_skipped": [],
+  "seats_succeeded": 5,
+  "results": [
+    {
+      "slug": "gpt",
+      "label": "GPT-5",
+      "adapter": "openai-compat",
+      "model_id": "openai/gpt-5",
+      "effort": "medium",
+      "rc": 0,
+      "ok": true,
+      "elapsed_s": 24.8,
+      "chars": 1617,
+      "md_path": "gpt.md"
+    },
+    {
+      "slug": "claude",
+      "label": "Claude Sonnet 4",
+      "adapter": "openai-compat",
+      "model_id": "anthropic/claude-sonnet-4",
+      "effort": "",
+      "rc": 0,
+      "ok": true,
+      "elapsed_s": 29.1,
+      "chars": 1643,
+      "md_path": "claude.md"
+    },
+    {
+      "slug": "gemini",
+      "label": "Gemini 2.5 Pro",
+      "adapter": "openai-compat",
+      "model_id": "google/gemini-2.5-pro",
+      "effort": "",
+      "rc": 0,
+      "ok": true,
+      "elapsed_s": 31.6,
+      "chars": 1656,
+      "md_path": "gemini.md"
+    },
+    {
+      "slug": "deepseek",
+      "label": "DeepSeek R1",
+      "adapter": "openai-compat",
+      "model_id": "deepseek/deepseek-r1",
+      "effort": "",
+      "rc": 0,
+      "ok": true,
+      "elapsed_s": 38.4,
+      "chars": 1628,
+      "md_path": "deepseek.md"
+    },
+    {
+      "slug": "kimi",
+      "label": "Kimi K2",
+      "adapter": "openai-compat",
+      "model_id": "moonshotai/kimi-k2",
+      "effort": "",
+      "rc": 0,
+      "ok": true,
+      "elapsed_s": 22.3,
+      "chars": 1641,
+      "md_path": "kimi.md"
+    }
+  ]
+}
