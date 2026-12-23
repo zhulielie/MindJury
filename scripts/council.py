@@ -36,6 +36,10 @@ DEFAULT_USER_PII_FILE = Path.home() / ".config" / "mindjury" / "pii_terms.txt"
 LEGACY_USER_PII_FILE = Path.home() / ".config" / "multi-ai-council" / "pii_terms.txt"
 DEFAULT_UPDATE_CACHE = Path.home() / ".config" / "mindjury" / "update_check.json"
 UPDATE_VERSION_URL = "https://raw.githubusercontent.com/zhulielie/MindJury/main/VERSION"
+UPDATE_VERSION_URLS: Tuple[str, ...] = (
+    UPDATE_VERSION_URL,
+    "https://gitee.com/zhulielie_admin/MindJury/raw/main/VERSION",
+)
 UPDATE_CHECK_TTL_S = 86400
 VALID_SLUG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
@@ -1527,11 +1531,12 @@ def parse_semver(version_str: str) -> Optional[Tuple[int, ...]]:
 
 def check_for_updates(
     cache_path: Optional[Path] = None,
-    url: str = UPDATE_VERSION_URL,
+    url: Optional[str] = None,
+    urls: Optional[Tuple[str, ...]] = None,
     timeout_s: float = 2.0,
     disabled: bool = False,
 ) -> Optional[str]:
-    """Privacy-safe, 24h-cached version check against GitHub VERSION file. Never raises."""
+    """Privacy-safe, 24h-cached version check against GitHub (with Gitee mirror fallback). Never raises."""
     if disabled or os.environ.get("MINDJURY_NO_UPDATE_CHECK", "").strip().lower() in ("1", "true", "yes"):
         return None
     cur_str = get_current_version()
@@ -1551,14 +1556,17 @@ def check_for_updates(
         latest_str = None
 
     if latest_str is None:
-        try:
-            req = urllib.request.Request(url, headers={"User-Agent": f"MindJury/{cur_str}"})
-            with urllib.request.urlopen(req, timeout=timeout_s) as resp:
-                raw = resp.read(64).decode("utf-8", errors="ignore").strip()
-            if parse_semver(raw):
-                latest_str = raw.lstrip("vV")
-        except Exception:
-            latest_str = None
+        target_urls: Tuple[str, ...] = urls if urls is not None else ((url,) if url else UPDATE_VERSION_URLS)
+        for cand_url in target_urls:
+            try:
+                req = urllib.request.Request(cand_url, headers={"User-Agent": f"MindJury/{cur_str}"})
+                with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+                    raw = resp.read(64).decode("utf-8", errors="ignore").strip()
+                if parse_semver(raw):
+                    latest_str = raw.lstrip("vV")
+                    break
+            except Exception:
+                continue
         try:
             cpath.parent.mkdir(parents=True, exist_ok=True)
             cpath.write_text(
@@ -1822,7 +1830,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     update_latest: Optional[str] = None
     try:
         with concurrent.futures.ThreadPoolExecutor(max_workers=len(ready_seats) + 1) as ex:
-            update_fut = ex.submit(check_for_updates, None, UPDATE_VERSION_URL, 2.0, args.no_update_check)
+            update_fut = ex.submit(check_for_updates, None, None, UPDATE_VERSION_URLS, 2.0, args.no_update_check)
             fut_map = {
                 ex.submit(
                     run_one_seat,

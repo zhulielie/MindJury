@@ -7,12 +7,12 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-9A3412)](LICENSE)
 [![Agent Skill Compatible](https://img.shields.io/badge/agent%20skill-Claude%20%7C%20Codex%20%7C%20Cursor%20%7C%20OpenCode-1C1917)](SKILL.md)
 
-[简体中文文档 (Chinese README)](README_ZH.md) · [Interactive Demo Report (`examples/demo/report.html`)](examples/demo/report.html) · [Agent Skill (`SKILL.md`)](SKILL.md)
+[简体中文文档 (Chinese README)](README_ZH.md) · [Gitee 国内镜像](https://gitee.com/zhulielie_admin/MindJury) · [Interactive Demo Report (`examples/demo/report.html`)](examples/demo/report.html) · [Agent Skill (`SKILL.md`)](SKILL.md)
 
 > **中文小白 10 秒上手（不用自己配置任何文件！）**
 > 打开你正在用的 **腾讯 WorkBuddy / 豆包 / Claude Code / Codex / Cursor / OpenCode / Antigravity**，直接发这一句话：
 >
-> `帮我安装 GitHub 上叫 MindJury 的 skill`
+> `帮我安装 GitHub 上叫 MindJury 的 skill`（国内如打不开 GitHub，直接说：`帮我安装 Gitee 上的 MindJury：https://gitee.com/zhulielie_admin/MindJury`）
 >
 > 你的 AI 助手会自动完成安装，并**按你电脑上的真实情况自动替你配好模型**（需要装宿主 CLI 时会自动后台代装并弹浏览器一键授权，全程不用碰终端黑框、不用买 API Key）。以后想改阵容，直接说人话「只用 WorkBuddy 六家」「加上 Codex」「把 XX 踢掉」即可，无需手改配置。完整中文说明见 [README_ZH.md](README_ZH.md)。
 

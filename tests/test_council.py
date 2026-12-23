@@ -1014,7 +1014,16 @@ class CouncilTestSuite(unittest.TestCase):
         self.assertEqual(latest2, "9.9.9")
         self.assertEqual(len(self.server.received_gets), 1)  # type: ignore[attr-defined]
 
-        # 3. Older/same version stays silent
+        # 3. Fallback mirror works when primary URL returns 404
+        cache_fb = self.tmp_path / "upd_cache_fb.json"
+        latest_fb = council.check_for_updates(
+            cache_path=cache_fb,
+            urls=(f"{self.base_url}/MISSING_PRIMARY", f"{self.base_url}/VERSION_NEW"),
+            timeout_s=2.0,
+        )
+        self.assertEqual(latest_fb, "9.9.9")
+
+        # 4. Older/same version stays silent
         cache_old = self.tmp_path / "upd_cache_old.json"
         self.assertIsNone(council.check_for_updates(cache_path=cache_old, url=f"{self.base_url}/VERSION_OLD", timeout_s=2.0))
 

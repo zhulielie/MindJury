@@ -7,7 +7,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-9A3412)](LICENSE)
 [![Agent Skill](https://img.shields.io/badge/Agent%20Skill-Claude%20%7C%20Codex%20%7C%20Cursor%20%7C%20OpenCode-1C1917)](SKILL.md)
 
-[English Documentation](README.md) · [在线查看静态 Demo 报告 (`examples/demo/report.html`)](examples/demo/report.html) · [通用 Skill 定义 (`SKILL.md`)](SKILL.md)
+[English Documentation](README.md) · [Gitee 国内镜像](https://gitee.com/zhulielie_admin/MindJury) · [在线查看静态 Demo 报告 (`examples/demo/report.html`)](examples/demo/report.html) · [通用 Skill 定义 (`SKILL.md`)](SKILL.md)
 
 ---
 
@@ -49,6 +49,7 @@
 打开你正在用的 AI 助手（**腾讯 WorkBuddy / 豆包 / Claude Code / Codex / Cursor / OpenCode / Antigravity**），直接发这一句话：
 
 > **「帮我安装 GitHub 上叫 MindJury 的 skill」**
+> （国内若打不开 GitHub，直接说：**「帮我安装 Gitee 上的 MindJury：`https://gitee.com/zhulielie_admin/MindJury`」**）
 
 装完之后会发生什么（全部由 AI 助手替你自动办好）：
 1. **电脑上只有 1 套多模型客户端**（例如只装了 WorkBuddy 或只装了豆包）：AI 助手自动后台接通（需要授权时自动弹浏览器点一下确认，全程不碰终端黑框），自动配好旗下 **6 家独立大厂模型**并存进你的专属配置，你直接发问题就能开会。
@@ -67,8 +68,9 @@
 ### 1. 克隆仓库或一键安装为 Agent Skill
 
 ```bash
-# 方式一：直接克隆使用
+# 方式一：直接克隆使用（GitHub 或 Gitee 国内镜像任选）
 git clone https://github.com/zhulielie/MindJury.git
+# 国内高速镜像：git clone https://gitee.com/zhulielie_admin/MindJury.git
 cd MindJury
 
 # 方式二：安装为 Agent Skill（Claude Code / Codex / Cursor / OpenCode / Antigravity）
