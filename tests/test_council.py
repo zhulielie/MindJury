@@ -941,13 +941,40 @@ class CouncilTestSuite(unittest.TestCase):
 
             # Verify zero-config build_builtin_config auto-expands Doubao multi-vendor seats
             os.environ.pop("OPENROUTER_API_KEY", None)
-            auto_cfg = council.build_builtin_config()
-            self.assertEqual(auto_cfg["default_preset"], "auto")
+            with mock.patch("shutil.which", side_effect=lambda b: "/usr/local/bin/doubao" if b == "doubao" else None):
+                auto_cfg = council.build_builtin_config()
+            self.assertEqual(auto_cfg["default_preset"], "doubao")
             self.assertIn("doubao-deepseek", auto_cfg["seats"])
             self.assertIn("doubao-kimi", auto_cfg["seats"])
             self.assertIn("doubao-main", auto_cfg["seats"])
-            self.assertIn("doubao-deepseek", auto_cfg["presets"]["auto"])
-            self.assertNotIn("doubao-cli", auto_cfg["presets"]["auto"])
+            self.assertIn("doubao-deepseek", auto_cfg["presets"]["doubao"])
+            self.assertNotIn("doubao-cli", auto_cfg["presets"]["doubao"])
+
+        # Verify WorkBuddy CLI (`codebuddy --help`) multi-model parsing, --init-workbuddy, and zero hardcoded codex -m o3
+        wb_help = (
+            "  --model <model>  Model for the current session. Currently supported: "
+            "(hy4std, hy4flash, minimax-m4-highspeed, deepseek-v4.1-flash, kimi-k3.2-flash, glm-5.4, mimo-v2.6-pro, step-5)\n"
+        )
+        wb_ids = council.parse_workbuddy_help_models(wb_help)
+        self.assertIn("deepseek-v4.1-flash", wb_ids)
+        self.assertIn("hy4std", wb_ids)
+        wb_seats = council.select_workbuddy_council_seats(wb_ids, max_seats=6)
+        self.assertEqual(set(wb_seats.keys()), {"deepseek", "kimi", "glm", "minimax", "hunyuan", "mimo"})
+        self.assertIn("--no-session-persistence", wb_seats["deepseek"]["command"])
+
+        wb_cfg_path = self.tmp_path / "wb_council.json"
+        fake_wb_proc = mock.Mock(returncode=0, stdout=wb_help, stderr="")
+        with mock.patch("shutil.which", side_effect=lambda b: "/usr/local/bin/codebuddy" if b == "codebuddy" else None), mock.patch(
+            "subprocess.run", return_value=fake_wb_proc
+        ):
+            rc_wb = council.run_init_workbuddy(str(wb_cfg_path), force=False)
+            self.assertEqual(rc_wb, 0)
+            self.assertTrue(wb_cfg_path.exists())
+            auto_wb_cfg = council.build_builtin_config()
+            self.assertEqual(auto_wb_cfg["default_preset"], "workbuddy")
+            self.assertIn("wb-deepseek", auto_wb_cfg["presets"]["workbuddy"])
+            self.assertIn("wb-hunyuan", auto_wb_cfg["presets"]["workbuddy"])
+            self.assertNotIn("-m", auto_wb_cfg["seats"]["codex-cli"]["command"])
 
 
 if __name__ == "__main__":

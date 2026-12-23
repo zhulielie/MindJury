@@ -181,8 +181,6 @@ def build_builtin_config() -> Dict[str, Any]:
             "command": [
                 "codex",
                 "exec",
-                "-m",
-                "{model}",
                 "--skip-git-repo-check",
                 "-s",
                 "read-only",
@@ -190,7 +188,6 @@ def build_builtin_config() -> Dict[str, Any]:
                 "{output_file}",
                 "-",
             ],
-            "model": "o3",
             "input_mode": "stdin",
             "output_mode": "file",
             "hint": "Install Codex CLI: npm i -g @openai/codex",
@@ -198,8 +195,7 @@ def build_builtin_config() -> Dict[str, Any]:
         "claude-cli": {
             "label": "Claude Code CLI",
             "adapter": "cli",
-            "command": ["claude", "-p", "--model", "{model}"],
-            "model": "sonnet",
+            "command": ["claude", "-p"],
             "input_mode": "stdin",
             "output_mode": "stdout",
             "hint": "Install Claude Code CLI: npm i -g @anthropic-ai/claude-code",
@@ -207,8 +203,7 @@ def build_builtin_config() -> Dict[str, Any]:
         "gemini-cli": {
             "label": "Gemini CLI",
             "adapter": "cli",
-            "command": ["gemini", "-m", "{model}"],
-            "model": "gemini-2.5-pro",
+            "command": ["gemini"],
             "input_mode": "stdin",
             "output_mode": "stdout",
             "hint": "Install Gemini CLI: npm i -g @google/gemini-cli",
@@ -219,15 +214,15 @@ def build_builtin_config() -> Dict[str, Any]:
             "command": ["doubao", "-C", "{workdir}", "--output-format", "stream-json", "-p", "-"],
             "input_mode": "stdin",
             "output_mode": "jsonl",
-            "hint": "Install & QR-login (no API key): npm i -g @bytedance/doubao-cli && doubao login",
+            "hint": "Install & login (no API key): npm i -g @bytedance/doubao-cli && doubao login",
         },
         "workbuddy-cli": {
             "label": "WorkBuddy CLI (CodeBuddy)",
             "adapter": "cli",
-            "command": ["codebuddy", "-p", "--tools", ""],
+            "command": ["codebuddy", "-p", "--tools", "", "--no-session-persistence"],
             "input_mode": "stdin",
             "output_mode": "stdout",
-            "hint": "Install & QR-login (no API key): npm i -g @tencent-ai/codebuddy-code && codebuddy",
+            "hint": "Install & login (no API key): npm i -g @tencent-ai/codebuddy-code && codebuddy",
         },
         "ollama": {
             "label": "Ollama Local (Llama 3.3)",
@@ -239,17 +234,39 @@ def build_builtin_config() -> Dict[str, Any]:
     }
 
     has_openrouter = bool(os.environ.get("OPENROUTER_API_KEY", "").strip())
-    default_preset = "openrouter" if has_openrouter else "auto"
 
     doubao_auto_slugs: List[str] = ["doubao-cli"]
+    wb_auto_slugs: List[str] = ["workbuddy-cli"]
+    has_doubao_multi = False
+    has_wb_multi = False
     if not has_openrouter:
         auto_db = discover_local_doubao_seats(timeout_s=8)
         if len(auto_db) >= 2:
+            has_doubao_multi = True
             doubao_auto_slugs = []
             for slug, seat_def in auto_db.items():
                 key = f"doubao-{slug}" if slug != "doubao" else "doubao-main"
                 seats[key] = seat_def
                 doubao_auto_slugs.append(key)
+
+        auto_wb = discover_local_workbuddy_seats(timeout_s=10)
+        if len(auto_wb) >= 2:
+            has_wb_multi = True
+            wb_auto_slugs = []
+            for slug, seat_def in auto_wb.items():
+                key = f"wb-{slug}"
+                seats[key] = seat_def
+                wb_auto_slugs.append(key)
+
+    in_workbuddy_host = ".workbuddy" in str(SCRIPT_DIR).lower() or ".codebuddy" in str(SCRIPT_DIR).lower()
+    if has_openrouter:
+        default_preset = "openrouter"
+    elif has_wb_multi and (in_workbuddy_host or not has_doubao_multi):
+        default_preset = "workbuddy"
+    elif has_doubao_multi and not has_wb_multi:
+        default_preset = "doubao"
+    else:
+        default_preset = "auto"
 
     return {
         "default_preset": default_preset,
@@ -264,7 +281,10 @@ def build_builtin_config() -> Dict[str, Any]:
                 "glm-direct",
                 "doubao-direct",
             ],
-            "cli": [*doubao_auto_slugs, "workbuddy-cli", "codex-cli", "claude-cli", "gemini-cli", "ollama"],
+            "workbuddy": wb_auto_slugs,
+            "doubao": doubao_auto_slugs,
+            "cli": [*wb_auto_slugs, *doubao_auto_slugs, "codex-cli", "claude-cli", "gemini-cli", "ollama"],
+            "all": [*wb_auto_slugs, *doubao_auto_slugs, "codex-cli", "claude-cli", "gemini-cli", "ollama"],
             "auto": [
                 "openai",
                 "anthropic",
@@ -273,7 +293,7 @@ def build_builtin_config() -> Dict[str, Any]:
                 "glm-direct",
                 "doubao-direct",
                 *doubao_auto_slugs,
-                "workbuddy-cli",
+                *wb_auto_slugs,
                 "codex-cli",
                 "claude-cli",
                 "gemini-cli",
@@ -1264,6 +1284,148 @@ def discover_local_doubao_seats(timeout_s: int = 8) -> Dict[str, Dict[str, Any]]
     return select_doubao_council_seats(models, max_seats=6)
 
 
+def parse_workbuddy_help_models(help_text: str) -> List[str]:
+    """Parse supported model IDs from `codebuddy --help` output."""
+    m = re.search(r"Currently supported:\s*\(([^)]+)\)", help_text, re.IGNORECASE | re.DOTALL)
+    if not m:
+        return []
+    raw_items = [tok.strip() for tok in m.group(1).replace("\n", " ").split(",")]
+    out: List[str] = []
+    seen: set = set()
+    for item in raw_items:
+        item = re.sub(r"\s+", "", item)
+        if not item or item in seen:
+            continue
+        seen.add(item)
+        out.append(item)
+    return out
+
+
+def _pretty_wb_label(model_id: str) -> str:
+    low = model_id.lower()
+    if low == "hy4std":
+        return "Hunyuan 4.0"
+    if low.startswith("hy4flash"):
+        return "Hunyuan 4.0 Flash"
+    if low.startswith("deepseek-"):
+        return "DeepSeek " + model_id.split("-", 1)[1].upper().replace("-FLASH", " Flash").replace("-PRO", " Pro")
+    if low.startswith("kimi-"):
+        return "Kimi " + model_id.split("-", 1)[1].upper().replace("-FLASH", " Flash").replace("-PRO", " Pro")
+    if low.startswith("glm-"):
+        return "GLM " + model_id.split("-", 1)[1]
+    if low.startswith("minimax-"):
+        return "MiniMax " + model_id.split("-", 1)[1].upper().replace("-HIGHSPEED", " Highspeed")
+    if low.startswith("mimo-"):
+        return "MiMo " + model_id.split("-", 1)[1].upper().replace("-PRO", " Pro")
+    if low.startswith("step-"):
+        return "Step " + model_id.split("-", 1)[1]
+    return model_id
+
+
+def select_workbuddy_council_seats(model_ids: List[str], max_seats: int = 6) -> Dict[str, Dict[str, Any]]:
+    """Select up to `max_seats` diverse vendor models from WorkBuddy CLI (`codebuddy --help`)."""
+    family_rules: List[Tuple[str, str, Tuple[str, ...]]] = [
+        ("deepseek", r"^deepseek", ("v4.1-flash", "v4-pro", "v4", "")),
+        ("kimi", r"^kimi", ("k3.2-flash", "k3.1-pro", "k3", "")),
+        ("glm", r"^glm", ("5.4", "5.3", "")),
+        ("minimax", r"^minimax", ("m4-highspeed", "m4", "")),
+        ("hunyuan", r"^hy", ("hy4std", "hy4flash", "")),
+        ("mimo", r"^mimo", ("v2.6-pro", "pro", "")),
+        ("step", r"^step", ("step-5", "")),
+    ]
+    picked: Dict[str, Dict[str, Any]] = {}
+    used: set = set()
+    for slug, pat, prefs in family_rules:
+        if len(picked) >= max_seats:
+            break
+        cands = [mid for mid in model_ids if mid not in used and re.search(pat, mid, re.IGNORECASE)]
+        if not cands:
+            continue
+        chosen = None
+        for pref in prefs:
+            if not pref:
+                chosen = cands[0]
+                break
+            hit = next((c for c in cands if pref in c.lower()), None)
+            if hit:
+                chosen = hit
+                break
+        if chosen:
+            used.add(chosen)
+            picked[slug] = {
+                "label": f"{_pretty_wb_label(chosen)} (WorkBuddy)",
+                "adapter": "cli",
+                "command": ["codebuddy", "--model", "{model}", "-p", "--tools", "", "--no-session-persistence"],
+                "model": chosen,
+                "input_mode": "stdin",
+                "output_mode": "stdout",
+                "hint": "Install & sign in via WorkBuddy CLI: codebuddy",
+            }
+    return picked
+
+
+def discover_local_workbuddy_seats(timeout_s: int = 10) -> Dict[str, Dict[str, Any]]:
+    """Silently discover multi-vendor seats from local `codebuddy --help` when installed."""
+    cb_bin = shutil.which("codebuddy")
+    if not cb_bin:
+        return {}
+    try:
+        proc = subprocess.run(
+            [cb_bin, "--help"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout_s,
+            shell=False,
+        )
+    except Exception:
+        return {}
+    raw = (proc.stdout or "") + "\n" + (proc.stderr or "")
+    model_ids = parse_workbuddy_help_models(raw)
+    if not model_ids:
+        return {}
+    return select_workbuddy_council_seats(model_ids, max_seats=6)
+
+
+def run_init_workbuddy(out_config: str, force: bool = False) -> int:
+    """Auto-discover multi-vendor models from local WorkBuddy CLI (`codebuddy`) and write council.json."""
+    target = Path(out_config).expanduser().resolve()
+    if target.exists() and not force:
+        print(f"ERROR: Target config already exists: {target} (pass --force to overwrite).", file=sys.stderr)
+        return 2
+    cb_bin = shutil.which("codebuddy")
+    if not cb_bin:
+        print(
+            "ERROR: 'codebuddy' CLI not found in PATH.\n"
+            "Install it first: npm install -g @tencent-ai/codebuddy-code",
+            file=sys.stderr,
+        )
+        return 2
+    seats = discover_local_workbuddy_seats(timeout_s=15)
+    if not seats:
+        print(
+            "ERROR: Could not parse multi-model list from `codebuddy --help`.",
+            file=sys.stderr,
+        )
+        return 1
+    seat_slugs = list(seats.keys())
+    cfg = {
+        "default_preset": "council",
+        "presets": {"council": seat_slugs},
+        "seats": seats,
+    }
+    validate_config(cfg, str(target))
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(f"INIT_WORKBUDDY_OK: Wrote {len(seat_slugs)} WorkBuddy CLI seat(s) to {target}")
+    for slug in seat_slugs:
+        print(f"  - {slug:10s} | {seats[slug]['label']:28s} | {seats[slug]['model']}")
+    print(f"\nNext step: python scripts/council.py --config \"{target}\" --doctor")
+    return 0
+
+
 def run_init_doubao(out_config: str, force: bool = False) -> int:
     """Auto-discover models unlocked in the local Doubao CLI and write council.json."""
     target = Path(out_config).expanduser().resolve()
@@ -1375,8 +1537,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--doctor", action="store_true", help="Inspect readiness of configured seats and exit.")
     parser.add_argument("-v", "--verbose", action="store_true", help="Show full details (including unconfigured seats in --doctor).")
     parser.add_argument("--init-doubao", action="store_true", help="Auto-detect models from local `doubao model list` and generate council.json (zero API key).")
-    parser.add_argument("--out-config", type=str, default="council.json", help="Output path for --init-doubao (default: ./council.json).")
-    parser.add_argument("--force", action="store_true", help="Allow --init-doubao to overwrite an existing config file.")
+    parser.add_argument("--init-workbuddy", action="store_true", help="Auto-detect multi-vendor models from local `codebuddy --help` and generate council.json (zero API key).")
+    parser.add_argument("--out-config", type=str, default="council.json", help="Output path for --init-doubao / --init-workbuddy (default: ./council.json).")
+    parser.add_argument("--force", action="store_true", help="Allow --init-doubao / --init-workbuddy to overwrite an existing config file.")
     parser.add_argument("--list-models", action="store_true", help="List available presets and seats in active config.")
     parser.add_argument("--preset", type=str, default="", help="Seat preset name from config (default: config default_preset).")
     parser.add_argument("--models", type=str, default="", help="Comma-separated seat slugs (overrides --preset).")
@@ -1405,6 +1568,8 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     if args.init_doubao:
         return run_init_doubao(args.out_config, force=args.force)
+    if args.init_workbuddy:
+        return run_init_workbuddy(args.out_config, force=args.force)
 
     if args.render_only.strip():
         target = Path(args.render_only).expanduser().resolve()

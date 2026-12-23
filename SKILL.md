@@ -26,14 +26,22 @@ Orchestrate **4–7 independent LLMs in parallel** for blind first-round critiqu
    - **Inside Tencent WorkBuddy / CodeBuddy** (e.g., skill lives in `.workbuddy/` or user is chatting in WorkBuddy): if WorkBuddy CLI (`codebuddy`) is not ready yet, **ONLY** offer to set up **WorkBuddy CLI** for them automatically (`npm install -g @tencent-ai/codebuddy-code` or Windows `irm https://www.codebuddy.cn/cli/install.ps1 | iex`, then trigger its login flow directly in the background so browser auth completes with zero terminal typing). Do **NOT** pitch Doubao CLI, OpenRouter, or Ollama unless asked.
    - **Inside Doubao (豆包)**: if Doubao CLI (`doubao`) is not ready yet, **ONLY** offer to set up **豆包 CLI** for them automatically (`npm install -g '@bytedance/doubao-cli'`, then launch `doubao login` in the background so the user only confirms/scans in the popped-up browser — automatically unlocking multiple built-in models). Do **NOT** pitch WorkBuddy CLI or OpenRouter unless asked.
    - **Inside Claude Code / Codex / Cursor / OpenCode / Antigravity**: silently reuse ready local CLIs/models first; only mention ONE option if 0 seats are ready.
-4. **Ideal reply right after installing MindJury** (copy this tone, keep it under 4 lines):
-   - *"MindJury 已装好，当前可直接帮你叫上 Codex、Claude、Gemini 一起盲评。"*
-   - *(Optional, only if the host's own CLI is not yet installed — pick ONLY the one matching the host)*:
+4. **Personalized First-Run Setup (Save `~/.config/mindjury/council.json` for THIS User)**:
+   - Do **NOT** force a rigid one-size-fits-all roster when the user has multiple model sources on their machine.
+   - Check silently whether `~/.config/mindjury/council.json` already exists. If NOT:
+     - **Case A — Only 1 multi-model source is ready** (e.g., ONLY WorkBuddy's 6 models, OR ONLY Doubao's 6 models): automatically save that lineup to `~/.config/mindjury/council.json` (via `--init-workbuddy --out-config ~/.config/mindjury/council.json` or `--init-doubao --out-config ~/.config/mindjury/council.json`) with zero extra questions, and tell the user in 2–3 plain lines which models are ready!
+     - **Case B — Multiple sources are ready** (e.g., WorkBuddy's 6 models **AND** Codex / Claude): ask **ONE short plain-language choice** before saving `~/.config/mindjury/council.json`:
+       - 选项 1：**只用当前宿主旗下多模型**（例如 WorkBuddy 旗下的 DeepSeek / Kimi / GLM / MiniMax / 混元 / MiMo 六家，统一省心、不扣其他平台额度）
+       - 选项 2：**跨工具混编全明星**（例如 Codex + Claude + WorkBuddy 旗下国产模型，按用户喜好写入 `~/.config/mindjury/council.json`，并跳过未登录/403 报错的席位）
+   - Anytime later, when the user says one sentence like *"把 Gemini 踢掉"* / *"加上 Codex"* / *"只留 DeepSeek、Kimi、GLM、混元"*, silently update `~/.config/mindjury/council.json` so the user never edits JSON manually.
+5. **Ideal reply right after installing MindJury** (copy this tone, keep it under 4 lines):
+   - **Single-source machine (e.g. WorkBuddy only)**: *"MindJury 已装好，已自动接好 WorkBuddy 旗下的 DeepSeek、Kimi、GLM、MiniMax、混元、MiMo 六家模型。现在直接发一个想让我帮你评的问题就行！"*
+   - **Multi-source machine (e.g. WorkBuddy + Codex + Claude)**: *"MindJury 已装好！检测到你电脑上有 WorkBuddy 旗下的 6 家模型，还装了 Codex 和 Claude。平时开会你想默认用「① 只跑 WorkBuddy 旗下 6 家」，还是「② 混编全明星（Codex + Claude + 国产旗舰）」？选完我帮你存好，以后随时一句话增删。"*
+   - *(Only if the host's own CLI is not yet installed — pick ONLY the one matching the host)*:
      - WorkBuddy host: *"需要的话我可以直接在后台帮你装好并接通 WorkBuddy CLI（自动弹浏览器点一下确认就行，全程不用碰黑框）。"*
      - Doubao host: *"需要的话我可以直接在后台帮你装好并接通豆包 CLI（自动弹浏览器点一下确认，立刻多解锁好几个大模型，全程不用碰黑框）。"*
-   - *"现在直接丢一个你想让我帮你评的问题就行！"*
-5. **Zero-Friction Execution**:
-   - Run `scripts/council.py` directly with **no `--config` flag** — built-in auto-discovery automatically detects and runs all ready models on the machine (auto-expanding multi-vendor seats from a logged-in Doubao CLI, plus WorkBuddy CLI, Codex/Claude/Gemini CLI, Ollama, OpenRouter, or direct API env vars).
+6. **Zero-Friction Execution**:
+   - Run `scripts/council.py` directly with **no `--config` flag** — it loads `~/.config/mindjury/council.json` automatically if saved, otherwise built-in auto-discovery prioritizes the current host's multi-model lineup (WorkBuddy 6 models / Doubao 6 models / OpenRouter / local CLIs).
    - Automatically synthesize `synthesis.json`, render `report.html`, and deliver a crisp verdict + clickable link to `report.html`.
 
 ---

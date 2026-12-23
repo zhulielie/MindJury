@@ -1,45 +1,63 @@
 {
-  "default_preset": "cn-qr",
+  "default_preset": "council",
   "presets": {
-    "cn-qr": ["workbuddy", "doubao", "ollama"],
-    "workbuddy-only": ["workbuddy"]
+    "council": ["deepseek", "kimi", "glm", "minimax", "hunyuan", "mimo"],
+    "fast": ["deepseek", "kimi", "glm", "hunyuan"]
   },
   "seats": {
-    "workbuddy": {
-      "label": "WorkBuddy CLI (CodeBuddy Default)",
+    "deepseek": {
+      "label": "DeepSeek V4.1 Flash (WorkBuddy)",
       "adapter": "cli",
-      "command": [
-        "codebuddy",
-        "-p",
-        "--tools",
-        ""
-      ],
+      "command": ["codebuddy", "--model", "{model}", "-p", "--tools", "", "--no-session-persistence"],
+      "model": "deepseek-v4.1-flash",
       "input_mode": "stdin",
       "output_mode": "stdout",
-      "hint": "Install & QR-login (no API key): npm i -g @tencent-ai/codebuddy-code (or Windows: irm https://www.codebuddy.cn/cli/install.ps1 | iex) && codebuddy"
+      "hint": "Install & sign in via WorkBuddy CLI: npm i -g @tencent-ai/codebuddy-code && codebuddy"
     },
-    "doubao": {
-      "label": "Doubao CLI (Default)",
+    "kimi": {
+      "label": "Kimi K3.2 Flash (WorkBuddy)",
       "adapter": "cli",
-      "command": [
-        "doubao",
-        "-C",
-        "{workdir}",
-        "--output-format",
-        "stream-json",
-        "-p",
-        "-"
-      ],
+      "command": ["codebuddy", "--model", "{model}", "-p", "--tools", "", "--no-session-persistence"],
+      "model": "kimi-k3.2-flash",
       "input_mode": "stdin",
-      "output_mode": "jsonl",
-      "hint": "Optional zero-API-key seat: npm i -g @bytedance/doubao-cli && doubao login"
+      "output_mode": "stdout",
+      "hint": "Install & sign in via WorkBuddy CLI: codebuddy"
     },
-    "ollama": {
-      "label": "Ollama Local (Llama 3.3)",
-      "adapter": "openai-compat",
-      "base_url": "http://127.0.0.1:11434/v1",
-      "model": "llama3.3",
-      "hint": "Optional local model: ollama serve && ollama pull llama3.3"
+    "glm": {
+      "label": "GLM 5.4 (WorkBuddy)",
+      "adapter": "cli",
+      "command": ["codebuddy", "--model", "{model}", "-p", "--tools", "", "--no-session-persistence"],
+      "model": "glm-5.4",
+      "input_mode": "stdin",
+      "output_mode": "stdout",
+      "hint": "Install & sign in via WorkBuddy CLI: codebuddy"
+    },
+    "minimax": {
+      "label": "MiniMax M4 Highspeed (WorkBuddy)",
+      "adapter": "cli",
+      "command": ["codebuddy", "--model", "{model}", "-p", "--tools", "", "--no-session-persistence"],
+      "model": "minimax-m4-highspeed",
+      "input_mode": "stdin",
+      "output_mode": "stdout",
+      "hint": "Install & sign in via WorkBuddy CLI: codebuddy"
+    },
+    "hunyuan": {
+      "label": "Hunyuan 4.0 (WorkBuddy)",
+      "adapter": "cli",
+      "command": ["codebuddy", "--model", "{model}", "-p", "--tools", "", "--no-session-persistence"],
+      "model": "hy4std",
+      "input_mode": "stdin",
+      "output_mode": "stdout",
+      "hint": "Install & sign in via WorkBuddy CLI: codebuddy"
+    },
+    "mimo": {
+      "label": "MiMo V2.6 Pro (WorkBuddy)",
+      "adapter": "cli",
+      "command": ["codebuddy", "--model", "{model}", "-p", "--tools", "", "--no-session-persistence"],
+      "model": "mimo-v2.6-pro",
+      "input_mode": "stdin",
+      "output_mode": "stdout",
+      "hint": "Install & sign in via WorkBuddy CLI: codebuddy"
     }
   }
 }

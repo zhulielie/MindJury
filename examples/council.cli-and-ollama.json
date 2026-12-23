@@ -29,11 +29,12 @@
         "codebuddy",
         "-p",
         "--tools",
-        ""
+        "",
+        "--no-session-persistence"
       ],
       "input_mode": "stdin",
       "output_mode": "stdout",
-      "hint": "Install & QR-login: npm i -g @tencent-ai/codebuddy-code && codebuddy"
+      "hint": "Install & sign in: npm i -g @tencent-ai/codebuddy-code && codebuddy"
     },
     "codex": {
       "label": "Codex CLI",
@@ -41,8 +42,6 @@
       "command": [
         "codex",
         "exec",
-        "-m",
-        "{model}",
         "--skip-git-repo-check",
         "-s",
         "read-only",
@@ -50,7 +49,6 @@
         "{output_file}",
         "-"
       ],
-      "model": "o3",
       "input_mode": "stdin",
       "output_mode": "file",
       "hint": "Install Codex CLI: npm i -g @openai/codex"
@@ -60,11 +58,8 @@
       "adapter": "cli",
       "command": [
         "claude",
-        "-p",
-        "--model",
-        "{model}"
+        "-p"
       ],
-      "model": "sonnet",
       "input_mode": "stdin",
       "output_mode": "stdout",
       "hint": "Install Claude Code CLI: npm i -g @anthropic-ai/claude-code"
@@ -73,11 +68,8 @@
       "label": "Gemini CLI",
       "adapter": "cli",
       "command": [
-        "gemini",
-        "-m",
-        "{model}"
+        "gemini"
       ],
-      "model": "gemini-2.5-pro",
       "input_mode": "stdin",
       "output_mode": "stdout",
       "hint": "Install Gemini CLI: npm i -g @google/gemini-cli"
