@@ -24,7 +24,7 @@ Before running your first roundtable, check which seats are configured and ready
 python scripts/council.py --doctor
 ```
 
-- Pass `--config examples/council.openrouter.json` (1 key: `OPENROUTER_API_KEY`), `--config examples/council.cn-direct.json`, or `--config examples/council.cli-and-ollama.json`, or place your own `council.json` in `./council.json` or `~/.config/multi-ai-council/council.json`.
+- Pass `--config examples/council.openrouter.json` (1 key: `OPENROUTER_API_KEY`), `--config examples/council.cn-direct.json`, `--config examples/council.doubao-cli.json`, `--config examples/council.workbuddy-cli.json`, or `--config examples/council.cli-and-ollama.json` — or run `python scripts/council.py --init-doubao` to auto-generate a multi-seat `council.json` from a local QR-logged-in Doubao CLI (zero API key required).
 - By default, unconfigured seats are **auto-skipped** with a notice (pass `--strict` to fail if any requested seat is missing).
 
 ---

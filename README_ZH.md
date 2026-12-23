@@ -37,7 +37,7 @@
 社区里已有 `karpathy/llm-council` 等优秀的多模型会诊方案。`multi-ai-council` 专注解决**命令行与编码 Agent 日常高频决策场景**下的 4 个真实痛点：
 
 1. **零第三方依赖（100% Python 3 标准库）** — 无需 `pip install`、无需 Node 后端、无需 Docker、无需常驻 Web 服务，拉下来或安装 Skill 60 秒即跑，跨 Windows / macOS / Linux 开箱即用。
-2. **跨平台通用 Agent Skill + 三合一适配器** — 同一套 `SKILL.md` 直接适配 **Claude Code、Codex CLI、Cursor、Antigravity、OpenCode**；一份声明式 `council.json` 同时打通 **OpenRouter、国内直连 API（DeepSeek / Kimi / 智谱 GLM / 火山方舟豆包）、以及本地 CLI（Codex / Claude / Gemini）与 Ollama**，自带 `--doctor` 体检和未配置席位自动跳过。
+2. **跨平台通用 Agent Skill + 零买 Key 扫码直连 + 三合一适配器** — 同一套 `SKILL.md` 直接适配 **Claude Code、Codex CLI、Cursor、Antigravity、OpenCode、豆包 CLI、腾讯 WorkBuddy CLI**；不想买 API Key？安装 **豆包 CLI（`@bytedance/doubao-cli`）** 或 **腾讯 WorkBuddy / CodeBuddy CLI（`@tencent-ai/codebuddy-code`）** 手机扫码即可直跑，运行 `--init-doubao` 还能自动探测你豆包账号下解锁的多家模型一键生成 `council.json`；同时也支持 **OpenRouter、国内直连 API（DeepSeek / Kimi / 智谱 GLM / 火山方舟豆包）与本地 Ollama**，自带 `--doctor` 体检和未配置席位自动跳过。
 3. **外发前本地 PII 隐私防泄漏守卫** — 讨论商业决策、法务/专利风险或财务方案时，发往外部云模型前自动按本机 `pii_terms.txt`（或 `--extra-forbidden`）拦截敏感词（退出码 `3`），仓库内零硬编码个人隐私词。
 4. **自动生成出版级单文件 HTML 决策报告（`report.html`）** — 告别在终端翻 6 篇长文，每次运行自动产出带席位全文切换、中英文自动适配与打印存 PDF 样式的离线报告；传入 `--synthesis synthesis.json` 后可完整呈现评分矩阵、全票共识、盲区卡片与可勾选行动清单（`localStorage` 持久化）。
 
@@ -58,12 +58,26 @@ npx skills add zhulielie/multi-ai-council
 
 ### 2. 任选一种接入方式，先跑 `--doctor` 体检
 
-- **方案 A · OpenRouter（1 个 Key 跑通 6 家旗舰模型）**
+- **方案 A · 零买 Key 国内扫码（推荐！豆包 CLI / 腾讯 WorkBuddy CLI）**
+  ```bash
+  # 豆包 CLI：装完手机豆包扫码，一句命令自动探测账号下的多家大模型并生成 council.json
+  npm install -g '@bytedance/doubao-cli' --registry=https://registry.npmjs.org/
+  doubao login
+  python scripts/council.py --init-doubao
+  python scripts/council.py --doctor
+
+  # 腾讯 WorkBuddy CLI（原 CodeBuddy CLI，也支持免 Node 原生安装）：扫码即用
+  npm install -g @tencent-ai/codebuddy-code
+  # Windows 免 Node 安装：irm https://www.codebuddy.cn/cli/install.ps1 | iex
+  codebuddy
+  python scripts/council.py --config examples/council.workbuddy-cli.json --doctor
+  ```
+- **方案 B · OpenRouter（1 个 Key 跑通 6 家旗舰模型）**
   ```bash
   export OPENROUTER_API_KEY="sk-or-..."
   python scripts/council.py --config examples/council.openrouter.json --doctor
   ```
-- **方案 B · 国内直连官方 API（DeepSeek / Kimi / 智谱 GLM / 火山方舟豆包）**
+- **方案 C · 国内直连官方 API（DeepSeek / Kimi / 智谱 GLM / 火山方舟豆包）**
   ```bash
   export DEEPSEEK_API_KEY="..."
   export MOONSHOT_API_KEY="..."
@@ -71,9 +85,9 @@ npx skills add zhulielie/multi-ai-council
   export ARK_API_KEY="..."
   python scripts/council.py --config examples/council.cn-direct.json --doctor
   ```
-- **方案 C · 本地 CLI + Ollama（无需额外买 API Key）**
+- **方案 D · 本地 CLI 全家桶 + Ollama（零额外买 Key）**
   ```bash
-  # 自动检测已安装的 codex / claude / gemini CLI 与本机 Ollama (127.0.0.1:11434)
+  # 自动检测已安装的 doubao / codebuddy (WorkBuddy) / codex / claude / gemini CLI 与本机 Ollama
   python scripts/council.py --config examples/council.cli-and-ollama.json --doctor
   ```
 
@@ -127,7 +141,7 @@ python scripts/render_report.py \
 | :--- | :--- | :--- |
 | `openai-compat` | 标准库 `urllib.request` 调用 `/chat/completions` | OpenRouter、OpenAI、DeepSeek、Moonshot Kimi、智谱 GLM、火山方舟豆包、硅基流动、Ollama、LM Studio |
 | `anthropic` | 标准库 `urllib.request` 调用 `/v1/messages` | Anthropic Claude 官方直连（自动过滤 `thinking` 块） |
-| `cli` | `subprocess.Popen(..., shell=False)` 独立空目录隔离执行 | `codex exec`、`claude -p`、`gemini`、`opencode` 或任意自定义本地 CLI |
+| `cli` | `subprocess.Popen(..., shell=False)` 独立空目录隔离执行 | `doubao`（豆包 CLI）、`codebuddy`（腾讯 WorkBuddy CLI）、`codex exec`、`claude -p`、`gemini`、`opencode` 或任意自定义本地 CLI |
 
 ---
 

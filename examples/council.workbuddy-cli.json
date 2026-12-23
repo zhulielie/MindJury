@@ -1,0 +1,45 @@
+{
+  "default_preset": "cn-qr",
+  "presets": {
+    "cn-qr": ["workbuddy", "doubao", "ollama"],
+    "workbuddy-only": ["workbuddy"]
+  },
+  "seats": {
+    "workbuddy": {
+      "label": "WorkBuddy CLI (CodeBuddy Default)",
+      "adapter": "cli",
+      "command": [
+        "codebuddy",
+        "-p",
+        "--tools",
+        ""
+      ],
+      "input_mode": "stdin",
+      "output_mode": "stdout",
+      "hint": "Install & QR-login (no API key): npm i -g @tencent-ai/codebuddy-code (or Windows: irm https://www.codebuddy.cn/cli/install.ps1 | iex) && codebuddy"
+    },
+    "doubao": {
+      "label": "Doubao CLI (Default)",
+      "adapter": "cli",
+      "command": [
+        "doubao",
+        "-C",
+        "{workdir}",
+        "--output-format",
+        "stream-json",
+        "-p",
+        "-"
+      ],
+      "input_mode": "stdin",
+      "output_mode": "jsonl",
+      "hint": "Optional zero-API-key seat: npm i -g @bytedance/doubao-cli && doubao login"
+    },
+    "ollama": {
+      "label": "Ollama Local (Llama 3.3)",
+      "adapter": "openai-compat",
+      "base_url": "http://127.0.0.1:11434/v1",
+      "model": "llama3.3",
+      "hint": "Optional local model: ollama serve && ollama pull llama3.3"
+    }
+  }
+}

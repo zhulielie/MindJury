@@ -1,11 +1,40 @@
 {
   "default_preset": "all",
   "presets": {
-    "all": ["codex", "claude", "gemini", "ollama"],
-    "cli": ["codex", "claude", "gemini"],
+    "all": ["doubao", "workbuddy", "codex", "claude", "gemini", "ollama"],
+    "cli": ["doubao", "workbuddy", "codex", "claude", "gemini"],
     "local": ["ollama"]
   },
   "seats": {
+    "doubao": {
+      "label": "Doubao CLI",
+      "adapter": "cli",
+      "command": [
+        "doubao",
+        "-C",
+        "{workdir}",
+        "--output-format",
+        "stream-json",
+        "-p",
+        "-"
+      ],
+      "input_mode": "stdin",
+      "output_mode": "jsonl",
+      "hint": "Install & QR-login: npm i -g @bytedance/doubao-cli && doubao login"
+    },
+    "workbuddy": {
+      "label": "WorkBuddy CLI (CodeBuddy)",
+      "adapter": "cli",
+      "command": [
+        "codebuddy",
+        "-p",
+        "--tools",
+        ""
+      ],
+      "input_mode": "stdin",
+      "output_mode": "stdout",
+      "hint": "Install & QR-login: npm i -g @tencent-ai/codebuddy-code && codebuddy"
+    },
     "codex": {
       "label": "Codex CLI",
       "adapter": "cli",

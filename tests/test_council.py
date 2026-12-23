@@ -871,6 +871,66 @@ class CouncilTestSuite(unittest.TestCase):
         report_html = (out_dir / "report.html").read_text(encoding="utf-8")
         self.assertIn("Seats 1/2 (1 skipped)", report_html)
 
+    def test_doubao_and_workbuddy_builtin_examples_and_init_doubao(self) -> None:
+        from unittest import mock
+
+        builtin = council.build_builtin_config()
+        self.assertIn("doubao-cli", builtin["seats"])
+        self.assertIn("workbuddy-cli", builtin["seats"])
+        self.assertIn("doubao-cli", builtin["presets"]["cli"])
+        self.assertIn("workbuddy-cli", builtin["presets"]["cli"])
+
+        # Validate all shipped example configs parse cleanly
+        for ex_name in (
+            "council.openrouter.json",
+            "council.cn-direct.json",
+            "council.cli-and-ollama.json",
+            "council.doubao-cli.json",
+            "council.workbuddy-cli.json",
+        ):
+            ex_path = REPO_ROOT / "examples" / ex_name
+            cfg, _ = council.load_config(str(ex_path))
+            self.assertTrue(cfg["seats"], f"Empty seats in {ex_name}")
+
+        # Verify parse_doubao_model_list + select_doubao_council_seats with synthetic output
+        sample_out = "\n".join([
+            "9  Auto  efforts: low, medium, high",
+            "seed-demo-turbo  Doubao Turbo  efforts: low, medium, high",
+            "vendor-deepseek-flash  DeepSeek Flash  (default)  efforts: low, medium, high, max",
+            "vendor-kimi-pro-highspeed  Kimi Pro Highspeed  efforts: low, medium, high",
+            "vendor-kimi-3-2-flash  Kimi 3.2 Flash  efforts: low, high, max",
+            "vendor-glm-5-4  GLM 5.4  efforts: low, high, max",
+            "vendor-minimax-highspeed  MiniMax Highspeed  efforts: low, medium, high",
+        ])
+        parsed = council.parse_doubao_model_list(sample_out)
+        self.assertEqual(len(parsed), 6)
+        picked = council.select_doubao_council_seats(parsed, max_seats=6)
+        self.assertEqual(set(picked.keys()), {"deepseek", "kimi", "kimi32", "doubao", "glm", "minimax"})
+        self.assertEqual(picked["glm"]["default_effort"], "high")
+        self.assertEqual(picked["kimi32"]["default_effort"], "high")
+        self.assertEqual(picked["deepseek"]["output_mode"], "jsonl")
+
+        # Verify run_init_doubao writes valid config and protects against accidental overwrite
+        out_cfg = self.tmp_path / "generated_council.json"
+        fake_proc = mock.Mock(returncode=0, stdout=sample_out, stderr="")
+        with mock.patch("shutil.which", return_value="/usr/local/bin/doubao"), mock.patch(
+            "subprocess.run", return_value=fake_proc
+        ):
+            rc = council.run_init_doubao(str(out_cfg), force=False)
+            self.assertEqual(rc, 0)
+            self.assertTrue(out_cfg.exists())
+            loaded, _ = council.load_config(str(out_cfg))
+            self.assertIn("workbuddy", loaded["seats"])
+            self.assertEqual(len(loaded["presets"]["council"]), 6)
+
+            # Second call without --force must fail cleanly (exit 2)
+            rc_dup = council.run_init_doubao(str(out_cfg), force=False)
+            self.assertEqual(rc_dup, 2)
+
+            # With --force succeeds
+            rc_force = council.run_init_doubao(str(out_cfg), force=True)
+            self.assertEqual(rc_force, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

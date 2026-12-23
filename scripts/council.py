@@ -211,6 +211,22 @@ def build_builtin_config() -> Dict[str, Any]:
             "output_mode": "stdout",
             "hint": "Install Gemini CLI: npm i -g @google/gemini-cli",
         },
+        "doubao-cli": {
+            "label": "Doubao CLI",
+            "adapter": "cli",
+            "command": ["doubao", "-C", "{workdir}", "--output-format", "stream-json", "-p", "-"],
+            "input_mode": "stdin",
+            "output_mode": "jsonl",
+            "hint": "Install & QR-login (no API key): npm i -g @bytedance/doubao-cli && doubao login",
+        },
+        "workbuddy-cli": {
+            "label": "WorkBuddy CLI (CodeBuddy)",
+            "adapter": "cli",
+            "command": ["codebuddy", "-p", "--tools", ""],
+            "input_mode": "stdin",
+            "output_mode": "stdout",
+            "hint": "Install & QR-login (no API key): npm i -g @tencent-ai/codebuddy-code && codebuddy",
+        },
         "ollama": {
             "label": "Ollama Local (Llama 3.3)",
             "adapter": "openai-compat",
@@ -236,7 +252,7 @@ def build_builtin_config() -> Dict[str, Any]:
                 "glm-direct",
                 "doubao-direct",
             ],
-            "cli": ["codex-cli", "claude-cli", "gemini-cli", "ollama"],
+            "cli": ["doubao-cli", "workbuddy-cli", "codex-cli", "claude-cli", "gemini-cli", "ollama"],
             "auto": [
                 "openai",
                 "anthropic",
@@ -244,6 +260,8 @@ def build_builtin_config() -> Dict[str, Any]:
                 "kimi-direct",
                 "glm-direct",
                 "doubao-direct",
+                "doubao-cli",
+                "workbuddy-cli",
                 "codex-cli",
                 "claude-cli",
                 "gemini-cli",
@@ -1105,6 +1123,174 @@ def run_doctor(
     return 0 if ready_cnt > 0 else 1
 
 
+def parse_doubao_model_list(raw_text: str) -> List[Dict[str, Any]]:
+    """Parse `doubao model list` stdout into structured model descriptors."""
+    models: List[Dict[str, Any]] = []
+    line_re = re.compile(r"^(\S+)\s{2,}(.+?)\s{2,}efforts:\s*(.+)$", re.IGNORECASE)
+    for raw_line in raw_text.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        m = line_re.match(line)
+        if not m:
+            continue
+        model_id = m.group(1).strip()
+        label = re.sub(r"\s*\(default\)\s*", " ", m.group(2), flags=re.IGNORECASE).strip()
+        efforts = [e.strip().lower() for e in m.group(3).split(",") if e.strip()]
+        if not model_id or not label:
+            continue
+        # Skip generic Auto/numeric alias entries when building explicit multi-seat councils
+        if label.lower() == "auto" or model_id.isdigit():
+            continue
+        models.append({"model_id": model_id, "label": label, "efforts": efforts or ["medium"]})
+    return models
+
+
+def select_doubao_council_seats(models: List[Dict[str, Any]], max_seats: int = 6) -> Dict[str, Dict[str, Any]]:
+    """Select diverse flagship seats from a user's `doubao model list` output."""
+    family_rules: List[Tuple[str, str, Tuple[str, ...]]] = [
+        ("deepseek", r"deepseek", ("flash", "pro", "")),
+        ("kimi", r"kimi", ("pro-highspeed", "highspeed", "pro", "")),
+        ("kimi32", r"kimi.*3[.-]2", ("flash", "")),
+        ("doubao", r"doubao|豆包|seed", ("turbo", "2.2", "pro", "")),
+        ("glm", r"glm", ("5-4", "5.4", "")),
+        ("minimax", r"minimax", ("highspeed", "")),
+        ("mimo", r"mimo", ("pro", "flash", "")),
+        ("step", r"step", ("",)),
+    ]
+
+    picked: Dict[str, Dict[str, Any]] = {}
+    used_ids: set = set()
+
+    for slug, pat, prefs in family_rules:
+        if len(picked) >= max_seats:
+            break
+        candidates = [
+            m for m in models
+            if m["model_id"] not in used_ids
+            and re.search(pat, m["model_id"] + " " + m["label"], re.IGNORECASE)
+        ]
+        if not candidates:
+            continue
+        # Avoid legacy Lite/older fallback if newer candidates exist
+        chosen = None
+        for pref in prefs:
+            if not pref:
+                chosen = candidates[0]
+                break
+            hit = next(
+                (c for c in candidates if pref in (c["model_id"] + " " + c["label"]).lower()),
+                None,
+            )
+            if hit:
+                chosen = hit
+                break
+        if chosen:
+            used_ids.add(chosen["model_id"])
+            effs = chosen["efforts"]
+            default_eff = "medium" if "medium" in effs else ("high" if "high" in effs else effs[0])
+            picked[slug] = {
+                "label": chosen["label"],
+                "adapter": "cli",
+                "command": [
+                    "doubao",
+                    "-C",
+                    "{workdir}",
+                    "--model",
+                    "{model}",
+                    "--effort",
+                    "{effort}",
+                    "--output-format",
+                    "stream-json",
+                    "-p",
+                    "-",
+                ],
+                "model": chosen["model_id"],
+                "efforts": effs,
+                "default_effort": default_eff,
+                "input_mode": "stdin",
+                "output_mode": "jsonl",
+                "hint": "QR-login via Doubao CLI: doubao login",
+            }
+    return picked
+
+
+def run_init_doubao(out_config: str, force: bool = False) -> int:
+    """Auto-discover models unlocked in the local Doubao CLI and write council.json."""
+    target = Path(out_config).expanduser().resolve()
+    if target.exists() and not force:
+        print(f"ERROR: Target config already exists: {target} (pass --force to overwrite).", file=sys.stderr)
+        return 2
+    doubao_bin = shutil.which("doubao")
+    if not doubao_bin:
+        print(
+            "ERROR: 'doubao' CLI not found in PATH.\n"
+            "Install it first: npm install -g '@bytedance/doubao-cli' && doubao login",
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        proc = subprocess.run(
+            [doubao_bin, "model", "list"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=20,
+            shell=False,
+        )
+    except Exception as exc:
+        print(f"ERROR: Failed to execute 'doubao model list': {exc}", file=sys.stderr)
+        return 1
+    if proc.returncode != 0:
+        err = (proc.stderr or proc.stdout or "").strip()[:300]
+        print(
+            f"ERROR: 'doubao model list' exited with code {proc.returncode}: {err}\n"
+            "Make sure you are signed in: run `doubao login` and scan the QR code.",
+            file=sys.stderr,
+        )
+        return 1
+
+    models = parse_doubao_model_list(proc.stdout)
+    seats = select_doubao_council_seats(models, max_seats=6)
+    if not seats:
+        print(
+            "ERROR: Could not parse multi-model seats from `doubao model list`. "
+            "Run `doubao model list` manually to inspect available models.",
+            file=sys.stderr,
+        )
+        return 1
+
+    # Also include optional WorkBuddy CLI seat if user installs @tencent-ai/codebuddy-code
+    seat_slugs = list(seats.keys())
+    all_seats = dict(seats)
+    all_seats["workbuddy"] = {
+        "label": "WorkBuddy CLI (CodeBuddy)",
+        "adapter": "cli",
+        "command": ["codebuddy", "-p", "--tools", ""],
+        "input_mode": "stdin",
+        "output_mode": "stdout",
+        "hint": "Optional: npm i -g @tencent-ai/codebuddy-code && codebuddy",
+    }
+
+    cfg = {
+        "default_preset": "council",
+        "presets": {
+            "council": seat_slugs,
+            "all": seat_slugs + ["workbuddy"],
+        },
+        "seats": all_seats,
+    }
+    validate_config(cfg, str(target))
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(f"INIT_DOUBAO_OK: Wrote {len(seat_slugs)} Doubao CLI seat(s) (+ optional WorkBuddy) to {target}")
+    for slug in seat_slugs:
+        print(f"  - {slug:10s} | {seats[slug]['label']:24s} | {seats[slug]['model']}")
+    print(f"\nNext step: python scripts/council.py --config \"{target}\" --doctor")
+    return 0
+
+
 def generate_html_report(out_dir: Path, synthesis_path: str = "", lang: str = "auto") -> Optional[Path]:
     """Invoke sibling render_report.py to create <out-dir>/report.html."""
     if str(SCRIPT_DIR) not in sys.path:
@@ -1138,6 +1324,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     )
     parser.add_argument("--config", type=str, default="", help="Path to council.json configuration file.")
     parser.add_argument("--doctor", action="store_true", help="Inspect readiness of configured seats and exit.")
+    parser.add_argument("--init-doubao", action="store_true", help="Auto-detect models from local `doubao model list` and generate council.json (zero API key).")
+    parser.add_argument("--out-config", type=str, default="council.json", help="Output path for --init-doubao (default: ./council.json).")
+    parser.add_argument("--force", action="store_true", help="Allow --init-doubao to overwrite an existing config file.")
     parser.add_argument("--list-models", action="store_true", help="List available presets and seats in active config.")
     parser.add_argument("--preset", type=str, default="", help="Seat preset name from config (default: config default_preset).")
     parser.add_argument("--models", type=str, default="", help="Comma-separated seat slugs (overrides --preset).")
@@ -1163,6 +1352,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--extra-forbidden", type=str, default="", help="Comma-separated extra terms to block via PII guard.")
     parser.add_argument("--no-pii-check", action="store_true", help="Disable external PII guard for this run.")
     args = parser.parse_args(argv)
+
+    if args.init_doubao:
+        return run_init_doubao(args.out_config, force=args.force)
 
     if args.render_only.strip():
         target = Path(args.render_only).expanduser().resolve()

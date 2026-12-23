@@ -9,7 +9,7 @@
 
 [简体中文文档 (Chinese README)](README_ZH.md) · [Interactive Demo Report (`examples/demo/report.html`)](examples/demo/report.html) · [Agent Skill (`SKILL.md`)](SKILL.md)
 
-> **中文速览**：纯 Python 3 标准库实现的多模型并行圆桌会诊技能与 CLI（零第三方依赖），一套 `council.json` 同时打通 **OpenRouter、国内直连 API（DeepSeek / Kimi / 智谱 GLM / 火山方舟豆包）、以及本地 CLI（Codex / Claude / Gemini）与 Ollama**；内置外发前本地 PII 敏感词防泄漏拦截、匿名二轮交叉辩论，并自动产出离线单文件出版级 HTML 决策报告（支持打印存 PDF）。详见 [README_ZH.md](README_ZH.md)。
+> **中文速览**：纯 Python 3 标准库实现的多模型并行圆桌会诊技能与 CLI（零第三方依赖），**不想买 API Key 也能直接用豆包 CLI（`--init-doubao` 一键扫出多模型）或腾讯 WorkBuddy CLI（`codebuddy`）扫码开会**，同时打通 OpenRouter、国内直连 API（DeepSeek / Kimi / 智谱 GLM / 火山方舟豆包）与本地 Codex/Claude/Gemini/Ollama；内置外发前本地 PII 脱敏守卫、匿名二轮互撕，并自动产出离线单文件出版级 HTML 决策报告。详见 [README_ZH.md](README_ZH.md)。
 
 ---
 
@@ -73,9 +73,17 @@ npx skills add zhulielie/multi-ai-council
   export ARK_API_KEY="..."
   python scripts/council.py --config examples/council.cn-direct.json --doctor
   ```
-- **Option C · Local CLIs & Ollama ($0 API key setup)**
+- **Option C · Local CLIs & Ollama ($0 API key — including Doubao CLI & Tencent WorkBuddy CLI)**
   ```bash
-  # Uses whichever of codex, claude, gemini CLIs or local Ollama (127.0.0.1:11434) you already have
+  # Doubao CLI (QR login, auto-discovers multiple models unlocked on your account -> council.json):
+  npm install -g '@bytedance/doubao-cli' && doubao login
+  python scripts/council.py --init-doubao
+
+  # Tencent WorkBuddy / CodeBuddy CLI (QR login, zero API key):
+  npm install -g @tencent-ai/codebuddy-code && codebuddy
+  python scripts/council.py --config examples/council.workbuddy-cli.json --doctor
+
+  # Or auto-detect whichever of doubao, codebuddy, codex, claude, gemini, or Ollama you have:
   python scripts/council.py --config examples/council.cli-and-ollama.json --doctor
   ```
 
@@ -127,7 +135,7 @@ python scripts/render_report.py \
 | :--- | :--- | :--- |
 | `openai-compat` | `POST /chat/completions` (`urllib.request`) | OpenRouter, OpenAI, DeepSeek, Moonshot Kimi, Zhipu GLM, Volcengine Ark (Doubao), SiliconFlow, Ollama, LM Studio |
 | `anthropic` | `POST /v1/messages` (`urllib.request`) | Direct Anthropic Claude API (`x-api-key`, filters `thinking` blocks cleanly) |
-| `cli` | Safe `subprocess.Popen(..., shell=False)` | `codex exec`, `claude -p`, `gemini`, `opencode`, or any local CLI via `stdin` / `{prompt_file}` and `stdout` / `{output_file}` / `jsonl` |
+| `cli` | Safe `subprocess.Popen(..., shell=False)` | `doubao` (Doubao CLI), `codebuddy` (WorkBuddy CLI), `codex exec`, `claude -p`, `gemini`, `opencode`, or any local CLI via `stdin` / `{prompt_file}` and `stdout` / `{output_file}` / `jsonl` |
 
 Minimal custom `council.json` example mixing all 3 adapters:
 

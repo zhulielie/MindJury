@@ -1,0 +1,37 @@
+{
+  "default_preset": "auto",
+  "presets": {
+    "auto": ["doubao-default", "workbuddy"]
+  },
+  "seats": {
+    "doubao-default": {
+      "label": "Doubao CLI (Default Model)",
+      "adapter": "cli",
+      "command": [
+        "doubao",
+        "-C",
+        "{workdir}",
+        "--output-format",
+        "stream-json",
+        "-p",
+        "-"
+      ],
+      "input_mode": "stdin",
+      "output_mode": "jsonl",
+      "hint": "Install & QR-login (no API key): npm install -g @bytedance/doubao-cli && doubao login. Run `python scripts/council.py --init-doubao` to auto-generate a 4-6 model multi-seat council.json from your own `doubao model list`."
+    },
+    "workbuddy": {
+      "label": "WorkBuddy CLI (CodeBuddy)",
+      "adapter": "cli",
+      "command": [
+        "codebuddy",
+        "-p",
+        "--tools",
+        ""
+      ],
+      "input_mode": "stdin",
+      "output_mode": "stdout",
+      "hint": "Optional zero-API-key seat: npm install -g @tencent-ai/codebuddy-code && codebuddy"
+    }
+  }
+}
