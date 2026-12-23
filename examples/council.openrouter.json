@@ -14,8 +14,8 @@
       "efforts": ["low", "medium", "high"],
       "default_effort": "medium",
       "extra_headers": {
-        "HTTP-Referer": "https://github.com/zhulielie/multi-ai-council",
-        "X-Title": "Multi-AI Council"
+        "HTTP-Referer": "https://github.com/zhulielie/MindJury",
+        "X-Title": "MindJury"
       },
       "hint": "Set OPENROUTER_API_KEY (https://openrouter.ai/keys)"
     },
@@ -26,8 +26,8 @@
       "api_key_env": "OPENROUTER_API_KEY",
       "model": "anthropic/claude-sonnet-4",
       "extra_headers": {
-        "HTTP-Referer": "https://github.com/zhulielie/multi-ai-council",
-        "X-Title": "Multi-AI Council"
+        "HTTP-Referer": "https://github.com/zhulielie/MindJury",
+        "X-Title": "MindJury"
       },
       "hint": "Set OPENROUTER_API_KEY (https://openrouter.ai/keys)"
     },
@@ -38,8 +38,8 @@
       "api_key_env": "OPENROUTER_API_KEY",
       "model": "google/gemini-2.5-pro",
       "extra_headers": {
-        "HTTP-Referer": "https://github.com/zhulielie/multi-ai-council",
-        "X-Title": "Multi-AI Council"
+        "HTTP-Referer": "https://github.com/zhulielie/MindJury",
+        "X-Title": "MindJury"
       },
       "hint": "Set OPENROUTER_API_KEY (https://openrouter.ai/keys)"
     },
@@ -50,8 +50,8 @@
       "api_key_env": "OPENROUTER_API_KEY",
       "model": "deepseek/deepseek-r1",
       "extra_headers": {
-        "HTTP-Referer": "https://github.com/zhulielie/multi-ai-council",
-        "X-Title": "Multi-AI Council"
+        "HTTP-Referer": "https://github.com/zhulielie/MindJury",
+        "X-Title": "MindJury"
       },
       "hint": "Set OPENROUTER_API_KEY (https://openrouter.ai/keys)"
     },
@@ -62,8 +62,8 @@
       "api_key_env": "OPENROUTER_API_KEY",
       "model": "moonshotai/kimi-k2",
       "extra_headers": {
-        "HTTP-Referer": "https://github.com/zhulielie/multi-ai-council",
-        "X-Title": "Multi-AI Council"
+        "HTTP-Referer": "https://github.com/zhulielie/MindJury",
+        "X-Title": "MindJury"
       },
       "hint": "Set OPENROUTER_API_KEY (https://openrouter.ai/keys)"
     },
@@ -74,8 +74,8 @@
       "api_key_env": "OPENROUTER_API_KEY",
       "model": "z-ai/glm-4.5",
       "extra_headers": {
-        "HTTP-Referer": "https://github.com/zhulielie/multi-ai-council",
-        "X-Title": "Multi-AI Council"
+        "HTTP-Referer": "https://github.com/zhulielie/MindJury",
+        "X-Title": "MindJury"
       },
       "hint": "Set OPENROUTER_API_KEY (https://openrouter.ai/keys)"
     }

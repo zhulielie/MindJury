@@ -1,4 +1,4 @@
-# Copy this file to ~/.config/multi-ai-council/pii_terms.txt
+# Copy this file to ~/.config/mindjury/pii_terms.txt
 # (or pass --pii-file path/to/your_pii_terms.txt)
 #
 # One sensitive term per line. Blank lines and lines starting with '#' are ignored.

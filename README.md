@@ -1,6 +1,6 @@
-# Multi-AI Council
+# MindJury
 
-**Run 4–7 independent LLMs in parallel for blind critique, anonymized Round-2 cross-examination debate, and offline editorial HTML decision dossiers — with zero third-party dependencies.**
+**Run 4–7 independent LLMs in parallel as a blind AI jury, anonymized Round-2 cross-examination debate, and offline editorial HTML decision dossiers — with zero third-party dependencies.**
 
 [![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-zero%20(stdlib%20only)-166534)](#why-another-llm-council)
@@ -20,11 +20,11 @@ Every run automatically generates a self-contained, offline-ready `report.html` 
 <table>
   <tr>
     <td width="72%" valign="top">
-      <img src="assets/report-preview-desktop.png" alt="Multi-AI Council Desktop Editorial HTML Report" />
+      <img src="assets/report-preview-desktop.png" alt="MindJury Desktop Editorial HTML Report" />
       <p align="center"><em>Desktop dossier (1280×800) — sticky TOC, attendance status, verdict &amp; consensus</em></p>
     </td>
     <td width="28%" valign="top">
-      <img src="assets/report-preview-mobile.png" alt="Multi-AI Council Mobile HTML Report" />
+      <img src="assets/report-preview-mobile.png" alt="MindJury Mobile HTML Report" />
       <p align="center"><em>Mobile (390×844) — 0px overflow</em></p>
     </td>
   </tr>
@@ -36,7 +36,7 @@ See the complete live example in [`examples/demo/`](examples/demo/) (*"Should a 
 
 ## Why Another LLM Council?
 
-Great projects like `karpathy/llm-council` popularized multi-LLM consensus workflows. `multi-ai-council` focuses on **zero-friction daily use inside terminal & coding-agent workflows** with four concrete differentiators:
+Great projects like `karpathy/llm-council` popularized multi-LLM consensus workflows. **MindJury** focuses on **zero-friction daily use inside terminal & coding-agent workflows** with four concrete differentiators:
 
 1. **Zero Third-Party Dependencies (100% Python 3 Stdlib)** — No `pip install`, no Node backend, no Docker containers, and no browser server to boot. Clone or install as a skill and run immediately on macOS, Linux, or Windows.
 2. **Universal Cross-Agent Skill + 3-in-1 Adapters** — Works natively across **Claude Code, Codex CLI, Cursor, Antigravity, and OpenCode** (`SKILL.md`). Declarative `council.json` unifies **OpenRouter**, **direct vendor APIs** (OpenAI, Anthropic, DeepSeek, Moonshot Kimi, Zhipu GLM, Volcengine Doubao), and **local CLIs & Ollama** — complete with `--doctor` diagnostics and automatic skipping of unconfigured seats.
@@ -51,11 +51,11 @@ Great projects like `karpathy/llm-council` popularized multi-LLM consensus workf
 
 ```bash
 # As a standalone CLI
-git clone https://github.com/zhulielie/multi-ai-council.git
-cd multi-ai-council
+git clone https://github.com/zhulielie/MindJury.git
+cd MindJury
 
 # Or install as an Agent Skill (Claude Code / Codex / Cursor / OpenCode / Antigravity)
-npx skills add zhulielie/multi-ai-council
+npx skills add zhulielie/MindJury
 ```
 
 ### 2. Pick Any Setup Path & Run `--doctor`
@@ -124,9 +124,9 @@ python scripts/render_report.py \
 
 `council.py` auto-discovers config in order:
 1. `--config <path>`
-2. `$MULTI_AI_COUNCIL_CONFIG`
+2. `$MINDJURY_CONFIG` (or legacy `$MULTI_AI_COUNCIL_CONFIG`)
 3. `./council.json`
-4. `~/.config/multi-ai-council/council.json`
+4. `~/.config/mindjury/council.json`
 5. Built-in fallback (automatically uses OpenRouter if `OPENROUTER_API_KEY` is set, otherwise scans direct API env vars, local CLIs, and local Ollama).
 
 ### Supported Adapters
@@ -196,7 +196,7 @@ Minimal custom `council.json` example mixing all 3 adapters:
 | `--effort <level>` | Optional reasoning effort (`low`, `medium`, `high`, `xhigh`, `max`) auto-mapped per seat |
 | `--prompt` / `--prompt-file` | Inline prompt, UTF-8 file, or `stdin` |
 | `--debate-from <r1-dir>` | Run anonymized Round-2 cross-examination using Round-1 outputs |
-| `--pii-file <path>` | Custom newline-delimited sensitive terms file (auto-loads `~/.config/multi-ai-council/pii_terms.txt` if present) |
+| `--pii-file <path>` | Custom newline-delimited sensitive terms file (auto-loads `~/.config/mindjury/pii_terms.txt` if present) |
 | `--extra-forbidden a,b` | Extra comma-separated sensitive terms to block before dispatch |
 | `--no-pii-check` | Bypass external PII guard for public topics |
 | `--synthesis <json>` | Attach moderator synthesis JSON directly into `report.html` |
@@ -208,7 +208,7 @@ Minimal custom `council.json` example mixing all 3 adapters:
 
 ## Security & Privacy Guardrails
 
-- **Local PII Guard & Share Review**: Copy [`examples/pii_terms.example.txt`](examples/pii_terms.example.txt) to `~/.config/multi-ai-council/pii_terms.txt` to block accidental dispatch of personal names, client names, phone numbers, or tax/bank IDs. Note that `report.html` embeds `prompt_sent.txt` in a collapsible section — always review generated reports before sharing them externally.
+- **Local PII Guard & Share Review**: Copy [`examples/pii_terms.example.txt`](examples/pii_terms.example.txt) to `~/.config/mindjury/pii_terms.txt` to block accidental dispatch of personal names, client names, phone numbers, or tax/bank IDs. Note that `report.html` embeds `prompt_sent.txt` in a collapsible section — always review generated reports before sharing them externally.
 - **No Shell Injection**: `cli` seats accept only an explicit argv list and always execute with `shell=False` inside an isolated empty temporary working directory.
 - **Secret-Safe Error Logging**: HTTP errors redact Bearer tokens, `x-api-key` values, and configured API keys before writing to stderr or `summary.json`.
 - **Hardened HTML Output**: `render_report.py` HTML-escapes all transcript/synthesis content, allows only `http(s)://` links, and confines transcript reads strictly within `--council-dir`.

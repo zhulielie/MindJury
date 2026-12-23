@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Comprehensive local unit tests for multi-ai-council (100% offline, stdlib only).
+Comprehensive local unit tests for MindJury (100% offline, stdlib only).
 Tests all 3 adapters (openai-compat, anthropic, cli), --doctor, auto-skip vs --strict,
 external PII guard, anonymized --debate-from, automatic HTML rendering, bilingual UI,
 XSS escaping, error key redaction, and path-traversal protection.
@@ -629,7 +629,7 @@ class CouncilTestSuite(unittest.TestCase):
         # 2. Chinese auto-detection
         html_zh = render_report.build_html(sec_dir, {"title": "中文圆桌会诊测试标题"}, lang="auto")
         self.assertIn('lang="zh-CN"', html_zh)
-        self.assertIn("多模型圆桌会诊纪要", html_zh)
+        self.assertIn("MindJury · AI 陪审团纪要", html_zh)
 
         # 3. Demo directory renders cleanly
         demo_dir = REPO_ROOT / "examples" / "demo"

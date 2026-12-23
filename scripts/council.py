@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Multi-AI Council runner: orchestrate 4-7 independent LLMs in parallel for
+MindJury runner: orchestrate 4-7 independent LLMs in parallel for
 blind critique, anonymized Round-2 cross-examination debate, and automatic
 editorial HTML decision dossiers.
 
@@ -28,8 +28,10 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 SCRIPT_DIR = Path(__file__).resolve().parent
-DEFAULT_USER_CONFIG = Path.home() / ".config" / "multi-ai-council" / "council.json"
-DEFAULT_USER_PII_FILE = Path.home() / ".config" / "multi-ai-council" / "pii_terms.txt"
+DEFAULT_USER_CONFIG = Path.home() / ".config" / "mindjury" / "council.json"
+LEGACY_USER_CONFIG = Path.home() / ".config" / "multi-ai-council" / "council.json"
+DEFAULT_USER_PII_FILE = Path.home() / ".config" / "mindjury" / "pii_terms.txt"
+LEGACY_USER_PII_FILE = Path.home() / ".config" / "multi-ai-council" / "pii_terms.txt"
 VALID_SLUG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
 GUARD_HEADER_EN = """[Roundtable Ground Rules]
@@ -59,8 +61,8 @@ def configure_stdio() -> None:
 def build_builtin_config() -> Dict[str, Any]:
     """Built-in fallback configuration when no external council.json is provided."""
     openrouter_headers = {
-        "HTTP-Referer": "https://github.com/zhulielie/multi-ai-council",
-        "X-Title": "Multi-AI Council",
+        "HTTP-Referer": "https://github.com/zhulielie/MindJury",
+        "X-Title": "MindJury",
     }
     seats: Dict[str, Dict[str, Any]] = {
         # OpenRouter 1-key multi-vendor lineup
@@ -291,11 +293,12 @@ def load_config(config_path: str = "") -> Tuple[Dict[str, Any], str]:
     if config_path.strip():
         candidates.append((Path(config_path).expanduser(), True))
     else:
-        env_cfg = os.environ.get("MULTI_AI_COUNCIL_CONFIG", "").strip()
+        env_cfg = (os.environ.get("MINDJURY_CONFIG") or os.environ.get("MULTI_AI_COUNCIL_CONFIG") or "").strip()
         if env_cfg:
             candidates.append((Path(env_cfg).expanduser(), True))
         candidates.append((Path.cwd() / "council.json", False))
         candidates.append((DEFAULT_USER_CONFIG, False))
+        candidates.append((LEGACY_USER_CONFIG, False))
 
     for path, required in candidates:
         if path.exists():
@@ -602,6 +605,8 @@ def load_pii_terms(pii_file: str, extra_forbidden: str) -> List[str]:
         _read_file(p)
     elif DEFAULT_USER_PII_FILE.exists():
         _read_file(DEFAULT_USER_PII_FILE)
+    elif LEGACY_USER_PII_FILE.exists():
+        _read_file(LEGACY_USER_PII_FILE)
 
     if extra_forbidden.strip():
         for part in extra_forbidden.split(","):
@@ -810,7 +815,7 @@ def run_openai_compat(
     headers: Dict[str, str] = {
         "Content-Type": "application/json",
         "Accept": "application/json",
-        "User-Agent": "multi-ai-council/1.0",
+        "User-Agent": "MindJury/1.1",
     }
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
@@ -875,7 +880,7 @@ def run_anthropic(
         "Accept": "application/json",
         "x-api-key": api_key,
         "anthropic-version": str(seat_cfg.get("anthropic_version", "2023-06-01")),
-        "User-Agent": "multi-ai-council/1.0",
+        "User-Agent": "MindJury/1.1",
     }
     for k, v in (seat_cfg.get("extra_headers") or {}).items():
         headers[str(k)] = str(v)
@@ -1320,7 +1325,7 @@ def read_stdin_utf8() -> str:
 def main(argv: Optional[List[str]] = None) -> int:
     configure_stdio()
     parser = argparse.ArgumentParser(
-        description="Multi-AI Council: parallel LLM roundtable, anonymized Round-2 debate, and editorial HTML reports."
+        description="MindJury: parallel multi-AI blind jury, anonymized Round-2 debate, and editorial HTML reports."
     )
     parser.add_argument("--config", type=str, default="", help="Path to council.json configuration file.")
     parser.add_argument("--doctor", action="store_true", help="Inspect readiness of configured seats and exit.")

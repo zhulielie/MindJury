@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Render a Multi-AI Council roundtable into a self-contained, offline-ready,
+Render a MindJury roundtable into a self-contained, offline-ready,
 editorial-grade static HTML dossier (warm-paper Read-Mode aesthetic).
 
 Supports English and Chinese (`--lang auto|en|zh`) with zero third-party dependencies.
@@ -20,9 +20,9 @@ from typing import Any, Dict, List, Optional
 I18N: Dict[str, Dict[str, str]] = {
     "en": {
         "html_lang": "en",
-        "brand": "Multi-AI Council Dossier",
-        "title_suffix": "Multi-AI Council Report",
-        "default_title": "Multi-AI Roundtable Decision Report",
+        "brand": "MindJury Dossier",
+        "title_suffix": "MindJury Report",
+        "default_title": "MindJury Decision Report",
         "default_verdict": "Independent perspectives and core fault lines gathered across all participating models.",
         "mode_r1": "Round-1 Blind Critique",
         "mode_r2": "Round-2 Cross-Examination",
@@ -68,9 +68,9 @@ I18N: Dict[str, Dict[str, str]] = {
     },
     "zh": {
         "html_lang": "zh-CN",
-        "brand": "多模型圆桌会诊纪要",
-        "title_suffix": "多模型圆桌会诊报告",
-        "default_title": "多模型圆桌会诊结论报告",
+        "brand": "MindJury · AI 陪审团纪要",
+        "title_suffix": "MindJury 决策报告",
+        "default_title": "MindJury 多模型会诊报告",
         "default_verdict": "已汇集全部到席模型的独立意见与分歧焦点，供快速拍板。",
         "mode_r1": "首轮独立会诊",
         "mode_r2": "二轮交叉辩论",
@@ -1419,7 +1419,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                 reconf(errors="replace")
             except Exception:
                 pass
-    parser = argparse.ArgumentParser(description="Render Multi-AI Council results to a static editorial HTML report.")
+    parser = argparse.ArgumentParser(description="Render MindJury results to a static editorial HTML report.")
     parser.add_argument("--council-dir", required=True, help="Directory containing summary.json and <slug>.md files.")
     parser.add_argument("--synthesis", default="", help="Optional UTF-8 JSON file with structured synthesis.")
     parser.add_argument("--lang", choices=["auto", "en", "zh"], default="auto", help="Report UI language (default: auto).")

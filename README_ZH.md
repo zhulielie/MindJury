@@ -1,6 +1,6 @@
-# Multi-AI Council（多模型圆桌会诊）
+# MindJury（多模型 AI 陪审团）
 
-**零第三方依赖、纯 Python 3 标准库实现的多模型并行圆桌工具与 Agent Skill**：一键并行召集 4–7 位不同厂商的旗舰大模型独立盲评、匿名二轮交叉挑刺，并自动生成离线单文件出版级 HTML 决策报告。
+**零第三方依赖、纯 Python 3 标准库实现的多模型并行 AI 陪审团工具与 Agent Skill**：一键并行召集 4–7 位不同厂商的旗舰大模型背靠背盲评、匿名二轮交叉互撕，并自动生成离线单文件出版级 HTML 决策报告。
 
 [![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Zero Dependencies](https://img.shields.io/badge/%E4%BE%9D%E8%B5%96-%E9%9B%B6%E7%AC%AC%E4%B8%89%E6%96%B9%E4%BE%9D%E8%B5%96-166534)](#为什么再做一个-llm-council)
@@ -18,11 +18,11 @@
 <table>
   <tr>
     <td width="72%" valign="top">
-      <img src="assets/report-preview-desktop.png" alt="Multi-AI Council 桌面端 HTML 决策报告预览" />
+      <img src="assets/report-preview-desktop.png" alt="MindJury 桌面端 HTML 决策报告预览" />
       <p align="center"><em>桌面端（1280×800）— 吸顶目录、到席状态、最终裁决与全票共识</em></p>
     </td>
     <td width="28%" valign="top">
-      <img src="assets/report-preview-mobile.png" alt="Multi-AI Council 移动端 HTML 决策报告预览" />
+      <img src="assets/report-preview-mobile.png" alt="MindJury 移动端 HTML 决策报告预览" />
       <p align="center"><em>移动端（390×844）— 0px 横向溢出</em></p>
     </td>
   </tr>
@@ -34,7 +34,7 @@
 
 ## 为什么再做一个 LLM Council？
 
-社区里已有 `karpathy/llm-council` 等优秀的多模型会诊方案。`multi-ai-council` 专注解决**命令行与编码 Agent 日常高频决策场景**下的 4 个真实痛点：
+社区里已有 `karpathy/llm-council` 等优秀的多模型会诊方案。**MindJury** 专注解决**命令行与编码 Agent 日常高频决策场景**下的 4 个真实痛点：
 
 1. **零第三方依赖（100% Python 3 标准库）** — 无需 `pip install`、无需 Node 后端、无需 Docker、无需常驻 Web 服务，拉下来或安装 Skill 60 秒即跑，跨 Windows / macOS / Linux 开箱即用。
 2. **跨平台通用 Agent Skill + 零买 Key 扫码直连 + 三合一适配器** — 同一套 `SKILL.md` 直接适配 **Claude Code、Codex CLI、Cursor、Antigravity、OpenCode、豆包 CLI、腾讯 WorkBuddy CLI**；不想买 API Key？安装 **豆包 CLI（`@bytedance/doubao-cli`）** 或 **腾讯 WorkBuddy / CodeBuddy CLI（`@tencent-ai/codebuddy-code`）** 手机扫码即可直跑，运行 `--init-doubao` 还能自动探测你豆包账号下解锁的多家模型一键生成 `council.json`；同时也支持 **OpenRouter、国内直连 API（DeepSeek / Kimi / 智谱 GLM / 火山方舟豆包）与本地 Ollama**，自带 `--doctor` 体检和未配置席位自动跳过。
@@ -49,11 +49,11 @@
 
 ```bash
 # 方式一：直接克隆使用
-git clone https://github.com/zhulielie/multi-ai-council.git
-cd multi-ai-council
+git clone https://github.com/zhulielie/MindJury.git
+cd MindJury
 
 # 方式二：安装为 Agent Skill（Claude Code / Codex / Cursor / OpenCode / Antigravity）
-npx skills add zhulielie/multi-ai-council
+npx skills add zhulielie/MindJury
 ```
 
 ### 2. 任选一种接入方式，先跑 `--doctor` 体检
@@ -132,9 +132,9 @@ python scripts/render_report.py \
 
 `council.py` 按以下顺序自动发现配置：
 1. `--config <路径>`
-2. 环境变量 `MULTI_AI_COUNCIL_CONFIG`
+2. 环境变量 `MINDJURY_CONFIG`（兼容旧名 `MULTI_AI_COUNCIL_CONFIG`）
 3. 当前目录 `./council.json`
-4. 用户目录 `~/.config/multi-ai-council/council.json`
+4. 用户目录 `~/.config/mindjury/council.json`
 5. 内置兜底配置（若检测到 `OPENROUTER_API_KEY` 自动走 OpenRouter 6 席，否则自动探测直连 Key + 本地 CLI + Ollama）
 
 | 适配器 | 底层实现 | 适用对象 |
@@ -147,7 +147,7 @@ python scripts/render_report.py \
 
 ## 安全与隐私设计
 
-- **本地 PII 守卫与外发核查**：参考 [`examples/pii_terms.example.txt`](examples/pii_terms.example.txt) 创建 `~/.config/multi-ai-council/pii_terms.txt`，或通过 `--pii-file` / `--extra-forbidden` 拦截真实姓名、公司名、税号、手机号、账号等隐私词。注意生成的 `report.html` 会在折叠区保留 `prompt_sent.txt` 原文，对外分享报告前请务必复核。
+- **本地 PII 守卫与外发核查**：参考 [`examples/pii_terms.example.txt`](examples/pii_terms.example.txt) 创建 `~/.config/mindjury/pii_terms.txt`，或通过 `--pii-file` / `--extra-forbidden` 拦截真实姓名、公司名、税号、手机号、账号等隐私词。注意生成的 `report.html` 会在折叠区保留 `prompt_sent.txt` 原文，对外分享报告前请务必复核。
 - **防命令注入与沙箱隔离**：`cli` 适配器严格要求 argv 数组并强制 `shell=False`，每次执行均在独立临时空目录中运行，不会触碰你的代码仓库。
 - **密钥脱敏日志**：HTTP 报错自动剥离并掩码 Bearer Token、`x-api-key` 与环境变量密钥，绝不写入日志或 `summary.json`。
 - **防 XSS 与路径穿越**：HTML 报告生成器对所有 Markdown 与 JSON 内容执行转义，仅允许 `http(s)://` 外链，且仅在目标目录内读取转录文件。

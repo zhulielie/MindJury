@@ -1,16 +1,16 @@
 ---
-name: multi-ai-council
+name: mindjury
 description: >-
-  Run a parallel multi-AI roundtable discussion across 4-7 independent LLMs
-  (via OpenRouter, direct vendor APIs like OpenAI/Anthropic/DeepSeek/Kimi/GLM/Doubao,
-  or local CLIs like Codex/Claude/Gemini and Ollama) for blind critique, anonymized
-  Round-2 cross-examination debate, and a self-contained editorial HTML decision dossier.
-  Use when asked to convene an AI council, run a multi-model review/debate, get
-  second opinions from multiple LLMs, or stress-test architecture, business, legal,
-  or product decisions.
+  MindJury: run a parallel multi-AI blind jury & roundtable across 4-7 independent LLMs
+  (via zero-API-key Doubao CLI / Tencent WorkBuddy CLI, OpenRouter, direct vendor APIs
+  like OpenAI/Anthropic/DeepSeek/Kimi/GLM/Doubao, or local CLIs & Ollama) for blind
+  critique, anonymized Round-2 cross-examination debate, and a self-contained editorial
+  HTML decision dossier. Use when asked to convene an AI jury/council, run a multi-model
+  review/debate, get second opinions from multiple LLMs, or stress-test architecture,
+  business, legal, or product decisions.
 ---
 
-# Multi-AI Council
+# MindJury
 
 Orchestrate **4–7 independent LLMs in parallel** for blind first-round critique, anonymized Round-2 cross-examination (`Seat 1`, `Seat 2`, ...), and an offline, editorial-grade single-file HTML decision report (`report.html`) — using **100% Python 3 stdlib** (zero pip/Node dependencies).
 
@@ -34,7 +34,7 @@ python scripts/council.py --doctor
 Write a crisp **400–800 word** structured brief into a temporary file (e.g. `prompt.txt`):
 
 1. **Sanitize sensitive data first**: Never send real personal names, customer names, tax IDs, bank numbers, phone numbers, credentials, or private tokens to external cloud APIs. Replace them with neutral placeholders (e.g., *"a 3-person B2B SaaS"*, *"Enterprise Client A"*).
-2. **Enable the local PII guard**: Save sensitive terms (one per line) to `~/.config/multi-ai-council/pii_terms.txt` or pass `--pii-file <path>` / `--extra-forbidden "term1,term2"`. `council.py` blocks dispatch with exit code `3` if any sensitive term appears in the prompt.
+2. **Enable the local PII guard**: Save sensitive terms (one per line) to `~/.config/mindjury/pii_terms.txt` or pass `--pii-file <path>` / `--extra-forbidden "term1,term2"`. `council.py` blocks dispatch with exit code `3` if any sensitive term appears in the prompt.
 3. **Ask for real critique**: Instruct every seat to provide a clear stance/score, the single biggest blindspot or failure mode, and 1–2 concrete next steps.
 
 ---
