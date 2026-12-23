@@ -18,18 +18,21 @@ Orchestrate **4–7 independent LLMs in parallel** for blind first-round critiqu
 
 1. **Speak human, keep it super short (3–5 short lines max on install/setup)**:
    - **NEVER** dump raw `--doctor` output, `MISSING` seat tables, technical seat counts like `3/18 seats ready`, internal slugs (`codex-cli`), shell commands (`python ...`, `npm i -g ...`, `--init-doubao`), or API key names (`OPENROUTER_API_KEY`) unless the user explicitly asks for CLI commands or API setup.
-   - Refer to models by plain human names (e.g., `Codex、Claude、Gemini、DeepSeek、Kimi、豆包`).
-2. **Host-Adaptive Setup — ONLY recommend the CLI matching the user's current app**:
-   - **Inside Tencent WorkBuddy / CodeBuddy** (e.g., skill lives in `.workbuddy/` or user is chatting in WorkBuddy): if suggesting an extra local CLI, **ONLY** suggest **WorkBuddy CLI** (`npm install -g @tencent-ai/codebuddy-code` or Windows `irm https://www.codebuddy.cn/cli/install.ps1 | iex`, then `codebuddy` QR login) — and offer to install it for the user directly so they only scan a QR code. Do **NOT** pitch Doubao CLI, OpenRouter, or Ollama unless asked.
-   - **Inside Doubao (豆包)**: if suggesting an extra local CLI, **ONLY** suggest **豆包 CLI** (`npm install -g '@bytedance/doubao-cli'`, then `doubao login` QR login — automatically unlocks multiple built-in models). Offer to install it for the user directly. Do **NOT** pitch WorkBuddy CLI or OpenRouter unless asked.
+   - Refer to models by plain human names (e.g., `Codex、Claude、Gemini、WorkBuddy、DeepSeek、Kimi、豆包`).
+2. **Zero-Terminal Rule for Non-Technical Users (小白零终端铁律)**:
+   - **NEVER** ask the user to open a terminal window, run `codebuddy` / `doubao`, type `/login`, or type `/exit`.
+   - When the user agrees to add the host CLI, **the Agent itself handles the entire install + login flow in the background** (automatically popping open the browser authorization page so the user only clicks Confirm or scans on screen, then silently verifying the CLI works before reporting back).
+3. **Host-Adaptive Setup — ONLY recommend the CLI matching the user's current app**:
+   - **Inside Tencent WorkBuddy / CodeBuddy** (e.g., skill lives in `.workbuddy/` or user is chatting in WorkBuddy): if WorkBuddy CLI (`codebuddy`) is not ready yet, **ONLY** offer to set up **WorkBuddy CLI** for them automatically (`npm install -g @tencent-ai/codebuddy-code` or Windows `irm https://www.codebuddy.cn/cli/install.ps1 | iex`, then trigger its login flow directly in the background so browser auth completes with zero terminal typing). Do **NOT** pitch Doubao CLI, OpenRouter, or Ollama unless asked.
+   - **Inside Doubao (豆包)**: if Doubao CLI (`doubao`) is not ready yet, **ONLY** offer to set up **豆包 CLI** for them automatically (`npm install -g '@bytedance/doubao-cli'`, then launch `doubao login` in the background so the user only confirms/scans in the popped-up browser — automatically unlocking multiple built-in models). Do **NOT** pitch WorkBuddy CLI or OpenRouter unless asked.
    - **Inside Claude Code / Codex / Cursor / OpenCode / Antigravity**: silently reuse ready local CLIs/models first; only mention ONE option if 0 seats are ready.
-3. **Ideal reply right after installing MindJury** (copy this tone, keep it under 4 lines):
+4. **Ideal reply right after installing MindJury** (copy this tone, keep it under 4 lines):
    - *"MindJury 已装好，当前可直接帮你叫上 Codex、Claude、Gemini 一起盲评。"*
    - *(Optional, only if the host's own CLI is not yet installed — pick ONLY the one matching the host)*:
-     - WorkBuddy host: *"需要的话我也可以顺手帮你装好 WorkBuddy CLI，扫个码就能一起参与评议。"*
-     - Doubao host: *"需要的话我也可以顺手帮你装好豆包 CLI，扫个码就能自动解锁多家大模型一起评。"*
+     - WorkBuddy host: *"需要的话我可以直接在后台帮你装好并接通 WorkBuddy CLI（自动弹浏览器点一下确认就行，全程不用碰黑框）。"*
+     - Doubao host: *"需要的话我可以直接在后台帮你装好并接通豆包 CLI（自动弹浏览器点一下确认，立刻多解锁好几个大模型，全程不用碰黑框）。"*
    - *"现在直接丢一个你想让我帮你评的问题就行！"*
-4. **Zero-Friction Execution**:
+5. **Zero-Friction Execution**:
    - Run `scripts/council.py` directly with **no `--config` flag** — built-in auto-discovery automatically detects and runs all ready models on the machine (auto-expanding multi-vendor seats from a logged-in Doubao CLI, plus WorkBuddy CLI, Codex/Claude/Gemini CLI, Ollama, OpenRouter, or direct API env vars).
    - Automatically synthesize `synthesis.json`, render `report.html`, and deliver a crisp verdict + clickable link to `report.html`.
 

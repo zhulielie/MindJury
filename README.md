@@ -51,7 +51,7 @@ Tell your AI assistant (Claude Code, Codex, Cursor, OpenCode, Antigravity, Douba
 
 > **"Install `https://github.com/zhulielie/MindJury` as a skill, then use it to review: [your question]"**
 
-No `--config`, no JSON editing, no `pip install` — `council.py` auto-discovers every ready model on your machine (including multi-vendor models unlocked via QR-logged-in Doubao CLI, WorkBuddy CLI, local CLIs, Ollama, OpenRouter, or direct API keys) and hands you a warm-paper `report.html`.
+No `--config`, no JSON editing, no manual terminal `/login` — the agent handles setup and browser authorization in the background for your current host app (WorkBuddy, Doubao, Claude Code, Codex, etc.), auto-discovers every ready model on your machine, and hands you a warm-paper `report.html`.
 
 ---
 

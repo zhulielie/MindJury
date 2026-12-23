@@ -49,7 +49,7 @@
 
 > **「帮我把 `https://github.com/zhulielie/MindJury` 装成技能，然后用它拉几个 AI 评一下：XXX」**
 
-无需手敲参数、无需改 JSON、无需 `pip install` —— 只要你电脑上装过豆包 CLI / WorkBuddy 扫码登录过（或配过任意 API Key / 本地 CLI / Ollama），`council.py` 会**零配置自动发现本机所有可用模型**直接开盲评圆桌，跑完直接把暖纸版 `report.html` 交给你看。
+无需手敲参数、无需改 JSON、无需碰终端黑框 —— 安装后 Agent 会按你当前所用的客户端（WorkBuddy / 豆包等）自动后台安装并在浏览器完成一键授权登录，零配置自动发现本机所有可用模型直接开盲评圆桌，跑完直接把暖纸版 `report.html` 交给你看。
 
 ---
 
