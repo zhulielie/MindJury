@@ -43,17 +43,26 @@
 
 ---
 
-## 真正的一句话上手（什么命令都不用敲）
+## 真正的一句话上手（小白不用自己配任何东西）
 
-直接对你正在用的 AI 助手（豆包 CLI / 腾讯 WorkBuddy / Claude Code / Codex / Cursor / OpenCode / Antigravity）说**一句话**就行：
+**完全不用懂代码、不用买 API Key、不用自己改配置文件。**
+打开你正在用的 AI 助手（**腾讯 WorkBuddy / 豆包 / Claude Code / Codex / Cursor / OpenCode / Antigravity**），直接发这一句话：
 
-> **「帮我把 `https://github.com/zhulielie/MindJury` 装成技能，然后用它拉几个 AI 评一下：XXX」**
+> **「帮我安装 GitHub 上叫 MindJury 的 skill」**
 
-无需手敲参数、无需改 JSON、无需碰终端黑框 —— 安装后 Agent 会按你当前所用的客户端（WorkBuddy / 豆包等）自动后台安装并在浏览器完成一键授权登录，零配置自动发现本机所有可用模型直接开盲评圆桌，跑完直接把暖纸版 `report.html` 交给你看。
+装完之后会发生什么（全部由 AI 助手替你自动办好）：
+1. **电脑上只有 1 套多模型客户端**（例如只装了 WorkBuddy 或只装了豆包）：AI 助手自动后台接通（需要授权时自动弹浏览器点一下确认，全程不碰终端黑框），自动配好旗下 **6 家独立大厂模型**并存进你的专属配置，你直接发问题就能开会。
+2. **电脑上装了多套工具**（例如同时有 WorkBuddy + Codex + Claude）：AI 助手只问你 **1 句人话选择题**（用当前宿主旗下 6 家，还是跨工具混编全明星），选完自动帮你存好。
+3. **以后随时一句话改配置**：想调阵容不用翻文件，直接对 AI 助手说人话就行：
+   - *「以后默认只用 WorkBuddy 旗下 6 家模型」*
+   - *「把 Codex 和 Claude 也加进我的 MindJury 阵容」*
+   - *「把 Gemini 踢掉，只留 4 个模型」*
+   - *「帮我给 MindJury 接上我自己的 DeepSeek / OpenRouter API Key」*
+   - *「用 MindJury 帮我评一下：XXX」*
 
 ---
 
-## 手动命令行用法（进阶可选）
+## 手动命令行用法（仅给喜欢手配的开发者）
 
 ### 1. 克隆仓库或一键安装为 Agent Skill
 
@@ -76,11 +85,12 @@ npx skills add zhulielie/MindJury
   python scripts/council.py --init-doubao
   python scripts/council.py --doctor
 
-  # 腾讯 WorkBuddy CLI（原 CodeBuddy CLI，也支持免 Node 原生安装）：扫码即用
+  # 腾讯 WorkBuddy CLI（原 CodeBuddy CLI）：一键自动探测旗下 6 家大厂模型并生成 council.json
   npm install -g @tencent-ai/codebuddy-code
   # Windows 免 Node 安装：irm https://www.codebuddy.cn/cli/install.ps1 | iex
   codebuddy
-  python scripts/council.py --config examples/council.workbuddy-cli.json --doctor
+  python scripts/council.py --init-workbuddy
+  python scripts/council.py --doctor
   ```
 - **方案 B · OpenRouter（1 个 Key 跑通 6 家旗舰模型）**
   ```bash

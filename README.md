@@ -9,7 +9,12 @@
 
 [简体中文文档 (Chinese README)](README_ZH.md) · [Interactive Demo Report (`examples/demo/report.html`)](examples/demo/report.html) · [Agent Skill (`SKILL.md`)](SKILL.md)
 
-> **中文速览**：纯 Python 3 标准库实现的多模型并行圆桌会诊技能与 CLI（零第三方依赖），**不想买 API Key 也能直接用豆包 CLI（`--init-doubao` 一键扫出多模型）或腾讯 WorkBuddy CLI（`codebuddy`）扫码开会**，同时打通 OpenRouter、国内直连 API（DeepSeek / Kimi / 智谱 GLM / 火山方舟豆包）与本地 Codex/Claude/Gemini/Ollama；内置外发前本地 PII 脱敏守卫、匿名二轮互撕，并自动产出离线单文件出版级 HTML 决策报告。详见 [README_ZH.md](README_ZH.md)。
+> **中文小白 10 秒上手（不用自己配置任何文件！）**
+> 打开你正在用的 **腾讯 WorkBuddy / 豆包 / Claude Code / Codex / Cursor / OpenCode / Antigravity**，直接发这一句话：
+>
+> `帮我安装 GitHub 上叫 MindJury 的 skill`
+>
+> 你的 AI 助手会自动完成安装，并**按你电脑上的真实情况自动替你配好模型**（需要装宿主 CLI 时会自动后台代装并弹浏览器一键授权，全程不用碰终端黑框、不用买 API Key）。以后想改阵容，直接说人话「只用 WorkBuddy 六家」「加上 Codex」「把 XX 踢掉」即可，无需手改配置。完整中文说明见 [README_ZH.md](README_ZH.md)。
 
 ---
 

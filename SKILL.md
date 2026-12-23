@@ -33,7 +33,7 @@ Orchestrate **4–7 independent LLMs in parallel** for blind first-round critiqu
      - **Case B — Multiple sources are ready** (e.g., WorkBuddy's 6 models **AND** Codex / Claude): ask **ONE short plain-language choice** before saving `~/.config/mindjury/council.json`:
        - 选项 1：**只用当前宿主旗下多模型**（例如 WorkBuddy 旗下的 DeepSeek / Kimi / GLM / MiniMax / 混元 / MiMo 六家，统一省心、不扣其他平台额度）
        - 选项 2：**跨工具混编全明星**（例如 Codex + Claude + WorkBuddy 旗下国产模型，按用户喜好写入 `~/.config/mindjury/council.json`，并跳过未登录/403 报错的席位）
-   - Anytime later, when the user says one sentence like *"把 Gemini 踢掉"* / *"加上 Codex"* / *"只留 DeepSeek、Kimi、GLM、混元"*, silently update `~/.config/mindjury/council.json` so the user never edits JSON manually.
+   - Anytime later, when the user says one sentence like *"把 Gemini 踢掉"* / *"加上 Codex"* / *"只留 DeepSeek、Kimi、GLM、混元"* / *"换成全明星阵容"* / *"看看我现在配了哪些模型"* / *"帮我接上我的 DeepSeek API Key"*, silently read/update `~/.config/mindjury/council.json` (never store raw API keys inside `council.json` — only store env var names via `api_key_env`) and confirm the new human-readable lineup in 2 short lines. The user NEVER edits JSON or opens a terminal manually.
 5. **Ideal reply right after installing MindJury** (copy this tone, keep it under 4 lines):
    - **Single-source machine (e.g. WorkBuddy only)**: *"MindJury 已装好，已自动接好 WorkBuddy 旗下的 DeepSeek、Kimi、GLM、MiniMax、混元、MiMo 六家模型。现在直接发一个想让我帮你评的问题就行！"*
    - **Multi-source machine (e.g. WorkBuddy + Codex + Claude)**: *"MindJury 已装好！检测到你电脑上有 WorkBuddy 旗下的 6 家模型，还装了 Codex 和 Claude。平时开会你想默认用「① 只跑 WorkBuddy 旗下 6 家」，还是「② 混编全明星（Codex + Claude + 国产旗舰）」？选完我帮你存好，以后随时一句话增删。"*
