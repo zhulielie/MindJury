@@ -28,10 +28,15 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 SCRIPT_DIR = Path(__file__).resolve().parent
+REPO_VERSION_FILE = SCRIPT_DIR.parent / "VERSION"
+APP_VERSION = "1.2.0"
 DEFAULT_USER_CONFIG = Path.home() / ".config" / "mindjury" / "council.json"
 LEGACY_USER_CONFIG = Path.home() / ".config" / "multi-ai-council" / "council.json"
 DEFAULT_USER_PII_FILE = Path.home() / ".config" / "mindjury" / "pii_terms.txt"
 LEGACY_USER_PII_FILE = Path.home() / ".config" / "multi-ai-council" / "pii_terms.txt"
+DEFAULT_UPDATE_CACHE = Path.home() / ".config" / "mindjury" / "update_check.json"
+UPDATE_VERSION_URL = "https://raw.githubusercontent.com/zhulielie/MindJury/main/VERSION"
+UPDATE_CHECK_TTL_S = 86400
 VALID_SLUG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
 GUARD_HEADER_EN = """[Roundtable Ground Rules]
@@ -1502,6 +1507,83 @@ def run_init_doubao(out_config: str, force: bool = False) -> int:
     return 0
 
 
+def get_current_version() -> str:
+    try:
+        if REPO_VERSION_FILE.exists():
+            val = REPO_VERSION_FILE.read_text(encoding="utf-8", errors="ignore").strip()
+            if parse_semver(val):
+                return val.lstrip("vV")
+    except Exception:
+        pass
+    return APP_VERSION
+
+
+def parse_semver(version_str: str) -> Optional[Tuple[int, ...]]:
+    s = (version_str or "").strip().lstrip("vV")
+    if not re.fullmatch(r"\d+(?:\.\d+){1,3}", s):
+        return None
+    return tuple(int(p) for p in s.split("."))
+
+
+def check_for_updates(
+    cache_path: Optional[Path] = None,
+    url: str = UPDATE_VERSION_URL,
+    timeout_s: float = 2.0,
+    disabled: bool = False,
+) -> Optional[str]:
+    """Privacy-safe, 24h-cached version check against GitHub VERSION file. Never raises."""
+    if disabled or os.environ.get("MINDJURY_NO_UPDATE_CHECK", "").strip().lower() in ("1", "true", "yes"):
+        return None
+    cur_str = get_current_version()
+    cur_ver = parse_semver(cur_str)
+    if not cur_ver:
+        return None
+
+    cpath = cache_path if cache_path is not None else DEFAULT_UPDATE_CACHE
+    now = time.time()
+    latest_str: Optional[str] = None
+    try:
+        if cpath.exists():
+            cached = json.loads(cpath.read_text(encoding="utf-8", errors="ignore"))
+            if isinstance(cached, dict) and (now - float(cached.get("checked_at", 0))) < UPDATE_CHECK_TTL_S:
+                latest_str = str(cached.get("latest") or "").strip() or None
+    except Exception:
+        latest_str = None
+
+    if latest_str is None:
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": f"MindJury/{cur_str}"})
+            with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+                raw = resp.read(64).decode("utf-8", errors="ignore").strip()
+            if parse_semver(raw):
+                latest_str = raw.lstrip("vV")
+        except Exception:
+            latest_str = None
+        try:
+            cpath.parent.mkdir(parents=True, exist_ok=True)
+            cpath.write_text(
+                json.dumps({"checked_at": now, "latest": latest_str or cur_str}, ensure_ascii=False),
+                encoding="utf-8",
+            )
+        except Exception:
+            pass
+
+    if latest_str:
+        latest_ver = parse_semver(latest_str)
+        if latest_ver and latest_ver > cur_ver:
+            return latest_str
+    return None
+
+
+def print_update_notice(latest: Optional[str]) -> None:
+    if latest:
+        print(
+            f"[UPDATE] MindJury v{latest} is available (current: v{get_current_version()}) "
+            f'-- tell your AI "更新一下 MindJury" or git pull.',
+            flush=True,
+        )
+
+
 def generate_html_report(out_dir: Path, synthesis_path: str = "", lang: str = "auto") -> Optional[Path]:
     """Invoke sibling render_report.py to create <out-dir>/report.html."""
     if str(SCRIPT_DIR) not in sys.path:
@@ -1564,7 +1646,13 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--pii-file", type=str, default="", help="Path to newline-delimited sensitive terms file for PII guard.")
     parser.add_argument("--extra-forbidden", type=str, default="", help="Comma-separated extra terms to block via PII guard.")
     parser.add_argument("--no-pii-check", action="store_true", help="Disable external PII guard for this run.")
+    parser.add_argument("--no-update-check", action="store_true", help="Disable the 24h lightweight GitHub VERSION update check.")
+    parser.add_argument("--version", action="store_true", help="Print installed MindJury version and exit.")
     args = parser.parse_args(argv)
+
+    if args.version:
+        print(f"MindJury v{get_current_version()}")
+        return 0
 
     if args.init_doubao:
         return run_init_doubao(args.out_config, force=args.force)
@@ -1629,7 +1717,9 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     if args.doctor:
         filter_seats = requested_seats if (args.models.strip() or args.preset.strip()) else None
-        return run_doctor(cfg, cfg_source, filter_seats, strict=args.strict, verbose=args.verbose)
+        rc_doc = run_doctor(cfg, cfg_source, filter_seats, strict=args.strict, verbose=args.verbose)
+        print_update_notice(check_for_updates(disabled=args.no_update_check))
+        return rc_doc
 
     # Read prompt input
     raw_prompt = ""
@@ -1729,8 +1819,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     t_start = time.time()
     results: List[Dict[str, Any]] = []
     requested_effort = args.effort or None
+    update_latest: Optional[str] = None
     try:
-        with concurrent.futures.ThreadPoolExecutor(max_workers=len(ready_seats)) as ex:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=len(ready_seats) + 1) as ex:
+            update_fut = ex.submit(check_for_updates, None, UPDATE_VERSION_URL, 2.0, args.no_update_check)
             fut_map = {
                 ex.submit(
                     run_one_seat,
@@ -1770,6 +1862,10 @@ def main(argv: Optional[List[str]] = None) -> int:
                     f"[{status_str:11s}] {res['label']:28s} | {res['elapsed_s']:5.1f}s | chars={res['chars']}{err_tail}",
                     flush=True,
                 )
+            try:
+                update_latest = update_fut.result(timeout=0.5)
+            except Exception:
+                update_latest = None
     finally:
         shutil.rmtree(work_root, ignore_errors=True)
 
@@ -1801,6 +1897,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     )
     if report_path:
         print(f"REPORT_HTML_READY: {report_path}", flush=True)
+    print_update_notice(update_latest)
     return 0 if summary["seats_succeeded"] > 0 else 1
 
 

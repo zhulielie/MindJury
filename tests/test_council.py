@@ -34,6 +34,27 @@ class MockLLMHandler(http.server.BaseHTTPRequestHandler):
     def log_message(self, format: str, *args) -> None:  # noqa: A002
         return
 
+    def do_GET(self) -> None:  # noqa: N802
+        self.server.received_gets.append(self.path)  # type: ignore[attr-defined]
+        if self.path == "/VERSION_NEW":
+            body = b"9.9.9\n"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if self.path == "/VERSION_OLD":
+            body = b"1.0.0\n"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        self.send_response(404)
+        self.end_headers()
+
     def do_POST(self) -> None:  # noqa: N802
         length = int(self.headers.get("Content-Length", "0"))
         raw_body = self.rfile.read(length).decode("utf-8", errors="replace")
@@ -161,6 +182,7 @@ class CouncilTestSuite(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.server = ReusableThreadingServer(("127.0.0.1", 0), MockLLMHandler)
         cls.server.received_requests = []  # type: ignore[attr-defined]
+        cls.server.received_gets = []  # type: ignore[attr-defined]
         cls.port = cls.server.server_address[1]
         cls.base_url = f"http://127.0.0.1:{cls.port}"
         cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
@@ -179,7 +201,9 @@ class CouncilTestSuite(unittest.TestCase):
 
     def setUp(self) -> None:
         self.server.received_requests.clear()  # type: ignore[attr-defined]
+        self.server.received_gets.clear()  # type: ignore[attr-defined]
         self._env_backup = os.environ.copy()
+        os.environ["MINDJURY_NO_UPDATE_CHECK"] = "1"
 
     def tearDown(self) -> None:
         os.environ.clear()
@@ -975,6 +999,34 @@ class CouncilTestSuite(unittest.TestCase):
             self.assertIn("wb-deepseek", auto_wb_cfg["presets"]["workbuddy"])
             self.assertIn("wb-hunyuan", auto_wb_cfg["presets"]["workbuddy"])
             self.assertNotIn("-m", auto_wb_cfg["seats"]["codex-cli"]["command"])
+
+    def test_update_check_semver_cache_and_opt_out(self) -> None:
+        os.environ.pop("MINDJURY_NO_UPDATE_CHECK", None)
+        cache_file = self.tmp_path / "upd_cache.json"
+
+        # 1. Newer remote VERSION triggers update notice & caches result
+        latest = council.check_for_updates(cache_path=cache_file, url=f"{self.base_url}/VERSION_NEW", timeout_s=2.0)
+        self.assertEqual(latest, "9.9.9")
+        self.assertEqual(len(self.server.received_gets), 1)  # type: ignore[attr-defined]
+
+        # 2. Second call within 24h reads cache with ZERO extra HTTP requests
+        latest2 = council.check_for_updates(cache_path=cache_file, url=f"{self.base_url}/VERSION_NEW", timeout_s=2.0)
+        self.assertEqual(latest2, "9.9.9")
+        self.assertEqual(len(self.server.received_gets), 1)  # type: ignore[attr-defined]
+
+        # 3. Older/same version stays silent
+        cache_old = self.tmp_path / "upd_cache_old.json"
+        self.assertIsNone(council.check_for_updates(cache_path=cache_old, url=f"{self.base_url}/VERSION_OLD", timeout_s=2.0))
+
+        # 4. Disabled flag or env var skips check completely
+        self.assertIsNone(council.check_for_updates(cache_path=self.tmp_path / "u3.json", url=f"{self.base_url}/VERSION_NEW", disabled=True))
+        os.environ["MINDJURY_NO_UPDATE_CHECK"] = "1"
+        self.assertIsNone(council.check_for_updates(cache_path=self.tmp_path / "u4.json", url=f"{self.base_url}/VERSION_NEW"))
+
+        # 5. --version flag returns 0 cleanly
+        rc_v, out_v, _ = self._run_cli(["--version"])
+        self.assertEqual(rc_v, 0)
+        self.assertIn("MindJury v", out_v)
 
 
 if __name__ == "__main__":

@@ -43,6 +43,10 @@ Orchestrate **4–7 independent LLMs in parallel** for blind first-round critiqu
 6. **Zero-Friction Execution**:
    - Run `scripts/council.py` directly with **no `--config` flag** — it loads `~/.config/mindjury/council.json` automatically if saved, otherwise built-in auto-discovery prioritizes the current host's multi-model lineup (WorkBuddy 6 models / Doubao 6 models / OpenRouter / local CLIs).
    - Automatically synthesize `synthesis.json`, render `report.html`, and deliver a crisp verdict + clickable link to `report.html`.
+7. **Gentle Update Reminder (24h Automatic Check)**:
+   - `council.py` automatically checks `https://raw.githubusercontent.com/zhulielie/MindJury/main/VERSION` at most once every 24 hours in the background (zero latency, silent when offline or up-to-date; opt out via `--no-update-check` or `MINDJURY_NO_UPDATE_CHECK=1`).
+   - If `council.py` outputs `[UPDATE] MindJury vX.Y.Z is available ...`, casually add **1 short sentence** at the end of your reply: *"顺便一提，MindJury 有新版本 vX.Y.Z 了，需要的话说一声「更新一下 MindJury」我帮你原地升级（不会动你已配好的阵容）。"*
+   - Never auto-overwrite skill files without the user's okay, and ALWAYS keep `~/.config/mindjury/council.json` and `pii_terms.txt` intact when updating.
 
 ---
 
