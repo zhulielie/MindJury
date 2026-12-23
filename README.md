@@ -45,7 +45,17 @@ Great projects like `karpathy/llm-council` popularized multi-LLM consensus workf
 
 ---
 
-## 60-Second Quick Start
+## 1-Sentence Quick Start (Zero Commands to Memorize)
+
+Tell your AI assistant (Claude Code, Codex, Cursor, OpenCode, Antigravity, Doubao CLI, or WorkBuddy) **one sentence**:
+
+> **"Install `https://github.com/zhulielie/MindJury` as a skill, then use it to review: [your question]"**
+
+No `--config`, no JSON editing, no `pip install` — `council.py` auto-discovers every ready model on your machine (including multi-vendor models unlocked via QR-logged-in Doubao CLI, WorkBuddy CLI, local CLIs, Ollama, OpenRouter, or direct API keys) and hands you a warm-paper `report.html`.
+
+---
+
+## Manual CLI Usage (Optional)
 
 ### 1. Clone or Install as an Agent Skill
 

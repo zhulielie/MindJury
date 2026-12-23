@@ -43,7 +43,17 @@
 
 ---
 
-## 60 秒快速上手
+## 真正的一句话上手（什么命令都不用敲）
+
+直接对你正在用的 AI 助手（豆包 CLI / 腾讯 WorkBuddy / Claude Code / Codex / Cursor / OpenCode / Antigravity）说**一句话**就行：
+
+> **「帮我把 `https://github.com/zhulielie/MindJury` 装成技能，然后用它拉几个 AI 评一下：XXX」**
+
+无需手敲参数、无需改 JSON、无需 `pip install` —— 只要你电脑上装过豆包 CLI / WorkBuddy 扫码登录过（或配过任意 API Key / 本地 CLI / Ollama），`council.py` 会**零配置自动发现本机所有可用模型**直接开盲评圆桌，跑完直接把暖纸版 `report.html` 交给你看。
+
+---
+
+## 手动命令行用法（进阶可选）
 
 ### 1. 克隆仓库或一键安装为 Agent Skill
 

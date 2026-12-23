@@ -874,7 +874,8 @@ class CouncilTestSuite(unittest.TestCase):
     def test_doubao_and_workbuddy_builtin_examples_and_init_doubao(self) -> None:
         from unittest import mock
 
-        builtin = council.build_builtin_config()
+        with mock.patch("shutil.which", return_value=None):
+            builtin = council.build_builtin_config()
         self.assertIn("doubao-cli", builtin["seats"])
         self.assertIn("workbuddy-cli", builtin["seats"])
         self.assertIn("doubao-cli", builtin["presets"]["cli"])
@@ -930,6 +931,16 @@ class CouncilTestSuite(unittest.TestCase):
             # With --force succeeds
             rc_force = council.run_init_doubao(str(out_cfg), force=True)
             self.assertEqual(rc_force, 0)
+
+            # Verify zero-config build_builtin_config auto-expands Doubao multi-vendor seats
+            os.environ.pop("OPENROUTER_API_KEY", None)
+            auto_cfg = council.build_builtin_config()
+            self.assertEqual(auto_cfg["default_preset"], "auto")
+            self.assertIn("doubao-deepseek", auto_cfg["seats"])
+            self.assertIn("doubao-kimi", auto_cfg["seats"])
+            self.assertIn("doubao-main", auto_cfg["seats"])
+            self.assertIn("doubao-deepseek", auto_cfg["presets"]["auto"])
+            self.assertNotIn("doubao-cli", auto_cfg["presets"]["auto"])
 
 
 if __name__ == "__main__":

@@ -14,17 +14,25 @@ description: >-
 
 Orchestrate **4–7 independent LLMs in parallel** for blind first-round critique, anonymized Round-2 cross-examination (`Seat 1`, `Seat 2`, ...), and an offline, editorial-grade single-file HTML decision report (`report.html`) — using **100% Python 3 stdlib** (zero pip/Node dependencies).
 
+## Zero-Friction 1-Sentence Rule (Mandatory for Agents)
+
+**NEVER ask the user to type terminal commands, edit `council.json`, or run `--doctor` manually.**
+When the user says one sentence (e.g. *"Use MindJury to review X"* / *"用 MindJury 召集几个 AI 评一下 X"*):
+1. Run `scripts/council.py` directly with **no `--config` flag** — built-in auto-discovery automatically detects and runs all ready models on the machine (auto-expanding multi-vendor seats from a logged-in Doubao CLI, plus WorkBuddy CLI, Codex/Claude/Gemini CLI, local Ollama, OpenRouter, or direct API env vars, silently skipping unconfigured seats).
+2. Only if **0 seats** are ready on the machine, briefly offer the single easiest fix (QR-login `doubao login` or `codebuddy`, or export one API key).
+3. Automatically synthesize `synthesis.json`, render `report.html`, and deliver a crisp verdict + clickable link to `report.html`.
+
 ---
 
-## Step 0 · Inspect Available Seats (`--doctor`)
+## Step 0 · Optional Diagnostics (`--doctor`)
 
-Before running your first roundtable, check which seats are configured and ready:
+Only needed when troubleshooting or customizing seats:
 
 ```bash
 python scripts/council.py --doctor
 ```
 
-- Pass `--config examples/council.openrouter.json` (1 key: `OPENROUTER_API_KEY`), `--config examples/council.cn-direct.json`, `--config examples/council.doubao-cli.json`, `--config examples/council.workbuddy-cli.json`, or `--config examples/council.cli-and-ollama.json` — or run `python scripts/council.py --init-doubao` to auto-generate a multi-seat `council.json` from a local QR-logged-in Doubao CLI (zero API key required).
+- Built-in zero-config auto-discovery works out of the box with no `--config`. You can optionally pin a specific template (`examples/council.openrouter.json`, `examples/council.cn-direct.json`, `examples/council.doubao-cli.json`, `examples/council.workbuddy-cli.json`, `examples/council.cli-and-ollama.json`) or save a static multi-seat `council.json` with `python scripts/council.py --init-doubao`.
 - By default, unconfigured seats are **auto-skipped** with a notice (pass `--strict` to fail if any requested seat is missing).
 
 ---
@@ -43,7 +51,6 @@ Write a crisp **400–800 word** structured brief into a temporary file (e.g. `p
 
 ```bash
 python scripts/council.py \
-  --config examples/council.openrouter.json \
   --prompt-file prompt.txt \
   --out-dir ./runs/council_r1
 ```

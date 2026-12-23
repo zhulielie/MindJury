@@ -241,6 +241,16 @@ def build_builtin_config() -> Dict[str, Any]:
     has_openrouter = bool(os.environ.get("OPENROUTER_API_KEY", "").strip())
     default_preset = "openrouter" if has_openrouter else "auto"
 
+    doubao_auto_slugs: List[str] = ["doubao-cli"]
+    if not has_openrouter:
+        auto_db = discover_local_doubao_seats(timeout_s=8)
+        if len(auto_db) >= 2:
+            doubao_auto_slugs = []
+            for slug, seat_def in auto_db.items():
+                key = f"doubao-{slug}" if slug != "doubao" else "doubao-main"
+                seats[key] = seat_def
+                doubao_auto_slugs.append(key)
+
     return {
         "default_preset": default_preset,
         "presets": {
@@ -254,7 +264,7 @@ def build_builtin_config() -> Dict[str, Any]:
                 "glm-direct",
                 "doubao-direct",
             ],
-            "cli": ["doubao-cli", "workbuddy-cli", "codex-cli", "claude-cli", "gemini-cli", "ollama"],
+            "cli": [*doubao_auto_slugs, "workbuddy-cli", "codex-cli", "claude-cli", "gemini-cli", "ollama"],
             "auto": [
                 "openai",
                 "anthropic",
@@ -262,7 +272,7 @@ def build_builtin_config() -> Dict[str, Any]:
                 "kimi-direct",
                 "glm-direct",
                 "doubao-direct",
-                "doubao-cli",
+                *doubao_auto_slugs,
                 "workbuddy-cli",
                 "codex-cli",
                 "claude-cli",
@@ -1218,6 +1228,31 @@ def select_doubao_council_seats(models: List[Dict[str, Any]], max_seats: int = 6
                 "hint": "QR-login via Doubao CLI: doubao login",
             }
     return picked
+
+
+def discover_local_doubao_seats(timeout_s: int = 8) -> Dict[str, Dict[str, Any]]:
+    """Silently discover multi-vendor seats from local `doubao model list` when logged in."""
+    doubao_bin = shutil.which("doubao")
+    if not doubao_bin:
+        return {}
+    try:
+        proc = subprocess.run(
+            [doubao_bin, "model", "list"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout_s,
+            shell=False,
+        )
+    except Exception:
+        return {}
+    if proc.returncode != 0 or not proc.stdout:
+        return {}
+    models = parse_doubao_model_list(proc.stdout)
+    if not models:
+        return {}
+    return select_doubao_council_seats(models, max_seats=6)
 
 
 def run_init_doubao(out_config: str, force: bool = False) -> int:
