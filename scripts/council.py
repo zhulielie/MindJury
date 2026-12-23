@@ -1116,23 +1116,32 @@ def run_doctor(
     cfg_source: str,
     seat_filter: Optional[List[str]] = None,
     strict: bool = False,
+    verbose: bool = False,
 ) -> int:
     seats: Dict[str, Dict[str, Any]] = cfg["seats"]
     slugs = seat_filter if seat_filter else list(seats.keys())
     checks = [check_seat_readiness(slug, seats[slug]) for slug in slugs]
-    ready_cnt = sum(1 for c in checks if c["ready"])
+    ready_checks = [c for c in checks if c["ready"]]
+    missing_checks = [c for c in checks if not c["ready"]]
+    ready_cnt = len(ready_checks)
 
     print(f"Config source: {cfg_source}")
-    print(f"{'STATUS':8s} {'SEAT':16s} {'ADAPTER':14s} {'MODEL':28s} DETAIL / SETUP HINT")
-    print("-" * 100)
-    for c in checks:
-        status = "READY" if c["ready"] else "MISSING"
-        info = c["detail"] if c["ready"] else f"{c['detail']} -> {c['hint']}"
-        print(f"{status:8s} {c['slug']:16s} {c['adapter']:14s} {c['model'][:28]:28s} {info}")
-    print("-" * 100)
-    print(f"Ready seats: {ready_cnt}/{len(checks)}")
+    if verbose or strict or ready_cnt == 0:
+        print(f"{'STATUS':8s} {'SEAT':16s} {'ADAPTER':14s} {'MODEL':28s} DETAIL / SETUP HINT")
+        print("-" * 100)
+        for c in checks:
+            status = "READY" if c["ready"] else "MISSING"
+            info = c["detail"] if c["ready"] else f"{c['detail']} -> {c['hint']}"
+            print(f"{status:8s} {c['slug']:16s} {c['adapter']:14s} {c['model'][:28]:28s} {info}")
+        print("-" * 100)
+        print(f"Ready seats: {ready_cnt}/{len(checks)}")
+    else:
+        for c in ready_checks:
+            print(f"READY    {c['slug']:16s} ({c['label']}) -> {c['detail']}")
+        skipped_note = f" ({len(missing_checks)} unconfigured auto-skipped; pass --verbose to inspect all)" if missing_checks else ""
+        print(f"Ready seats: {ready_cnt}/{len(checks)}{skipped_note}")
     if ready_cnt == 0:
-        print("Hint: Export OPENROUTER_API_KEY, set a vendor API key, or pass --config examples/council.openrouter.json")
+        print("Hint: QR-login via your host CLI (doubao login / codebuddy), or export an API key.")
     if strict:
         return 0 if ready_cnt == len(checks) and len(checks) > 0 else 1
     return 0 if ready_cnt > 0 else 1
@@ -1364,6 +1373,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     )
     parser.add_argument("--config", type=str, default="", help="Path to council.json configuration file.")
     parser.add_argument("--doctor", action="store_true", help="Inspect readiness of configured seats and exit.")
+    parser.add_argument("-v", "--verbose", action="store_true", help="Show full details (including unconfigured seats in --doctor).")
     parser.add_argument("--init-doubao", action="store_true", help="Auto-detect models from local `doubao model list` and generate council.json (zero API key).")
     parser.add_argument("--out-config", type=str, default="council.json", help="Output path for --init-doubao (default: ./council.json).")
     parser.add_argument("--force", action="store_true", help="Allow --init-doubao to overwrite an existing config file.")
@@ -1454,7 +1464,7 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     if args.doctor:
         filter_seats = requested_seats if (args.models.strip() or args.preset.strip()) else None
-        return run_doctor(cfg, cfg_source, filter_seats, strict=args.strict)
+        return run_doctor(cfg, cfg_source, filter_seats, strict=args.strict, verbose=args.verbose)
 
     # Read prompt input
     raw_prompt = ""

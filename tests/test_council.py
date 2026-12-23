@@ -346,12 +346,19 @@ class CouncilTestSuite(unittest.TestCase):
         }
         cfg_path = self._write_config(cfg, "doctor_cfg.json")
 
-        # --doctor should return 0 (1/4 ready) and report READY + MISSING
+        # Compact --doctor shows only READY seats cleanly without MISSING table spam
         rc_doc, out_doc, _ = self._run_cli(["--config", str(cfg_path), "--doctor"])
         self.assertEqual(rc_doc, 0)
         self.assertIn("READY", out_doc)
-        self.assertIn("MISSING", out_doc)
+        self.assertNotIn("MISSING", out_doc)
         self.assertIn("Ready seats: 1/4", out_doc)
+
+        # --doctor --verbose shows full READY + MISSING diagnostic rows
+        rc_doc_v, out_doc_v, _ = self._run_cli(["--config", str(cfg_path), "--doctor", "--verbose"])
+        self.assertEqual(rc_doc_v, 0)
+        self.assertIn("READY", out_doc_v)
+        self.assertIn("MISSING", out_doc_v)
+        self.assertIn("Ready seats: 1/4", out_doc_v)
 
         # Default auto-skip runs the 1 ready seat and skips the 3 missing ones
         out_dir = self.tmp_path / "run_autoskip"

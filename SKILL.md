@@ -14,26 +14,37 @@ description: >-
 
 Orchestrate **4–7 independent LLMs in parallel** for blind first-round critique, anonymized Round-2 cross-examination (`Seat 1`, `Seat 2`, ...), and an offline, editorial-grade single-file HTML decision report (`report.html`) — using **100% Python 3 stdlib** (zero pip/Node dependencies).
 
-## Zero-Friction 1-Sentence Rule (Mandatory for Agents)
+## User-Facing UX Rules (MANDATORY — Read Before Replying to User)
 
-**NEVER ask the user to type terminal commands, edit `council.json`, or run `--doctor` manually.**
-When the user says one sentence (e.g. *"Use MindJury to review X"* / *"用 MindJury 召集几个 AI 评一下 X"*):
-1. Run `scripts/council.py` directly with **no `--config` flag** — built-in auto-discovery automatically detects and runs all ready models on the machine (auto-expanding multi-vendor seats from a logged-in Doubao CLI, plus WorkBuddy CLI, Codex/Claude/Gemini CLI, local Ollama, OpenRouter, or direct API env vars, silently skipping unconfigured seats).
-2. Only if **0 seats** are ready on the machine, briefly offer the single easiest fix (QR-login `doubao login` or `codebuddy`, or export one API key).
-3. Automatically synthesize `synthesis.json`, render `report.html`, and deliver a crisp verdict + clickable link to `report.html`.
+1. **Speak human, keep it super short (3–5 short lines max on install/setup)**:
+   - **NEVER** dump raw `--doctor` output, `MISSING` seat tables, technical seat counts like `3/18 seats ready`, internal slugs (`codex-cli`), shell commands (`python ...`, `npm i -g ...`, `--init-doubao`), or API key names (`OPENROUTER_API_KEY`) unless the user explicitly asks for CLI commands or API setup.
+   - Refer to models by plain human names (e.g., `Codex、Claude、Gemini、DeepSeek、Kimi、豆包`).
+2. **Host-Adaptive Setup — ONLY recommend the CLI matching the user's current app**:
+   - **Inside Tencent WorkBuddy / CodeBuddy** (e.g., skill lives in `.workbuddy/` or user is chatting in WorkBuddy): if suggesting an extra local CLI, **ONLY** suggest **WorkBuddy CLI** (`npm install -g @tencent-ai/codebuddy-code` or Windows `irm https://www.codebuddy.cn/cli/install.ps1 | iex`, then `codebuddy` QR login) — and offer to install it for the user directly so they only scan a QR code. Do **NOT** pitch Doubao CLI, OpenRouter, or Ollama unless asked.
+   - **Inside Doubao (豆包)**: if suggesting an extra local CLI, **ONLY** suggest **豆包 CLI** (`npm install -g '@bytedance/doubao-cli'`, then `doubao login` QR login — automatically unlocks multiple built-in models). Offer to install it for the user directly. Do **NOT** pitch WorkBuddy CLI or OpenRouter unless asked.
+   - **Inside Claude Code / Codex / Cursor / OpenCode / Antigravity**: silently reuse ready local CLIs/models first; only mention ONE option if 0 seats are ready.
+3. **Ideal reply right after installing MindJury** (copy this tone, keep it under 4 lines):
+   - *"MindJury 已装好，当前可直接帮你叫上 Codex、Claude、Gemini 一起盲评。"*
+   - *(Optional, only if the host's own CLI is not yet installed — pick ONLY the one matching the host)*:
+     - WorkBuddy host: *"需要的话我也可以顺手帮你装好 WorkBuddy CLI，扫个码就能一起参与评议。"*
+     - Doubao host: *"需要的话我也可以顺手帮你装好豆包 CLI，扫个码就能自动解锁多家大模型一起评。"*
+   - *"现在直接丢一个你想让我帮你评的问题就行！"*
+4. **Zero-Friction Execution**:
+   - Run `scripts/council.py` directly with **no `--config` flag** — built-in auto-discovery automatically detects and runs all ready models on the machine (auto-expanding multi-vendor seats from a logged-in Doubao CLI, plus WorkBuddy CLI, Codex/Claude/Gemini CLI, Ollama, OpenRouter, or direct API env vars).
+   - Automatically synthesize `synthesis.json`, render `report.html`, and deliver a crisp verdict + clickable link to `report.html`.
 
 ---
 
-## Step 0 · Optional Diagnostics (`--doctor`)
+## Step 0 · Internal Diagnostics (For Agent Use Only — Do Not Paste Raw Output)
 
-Only needed when troubleshooting or customizing seats:
+Run silently if you need to check which models are ready on this machine:
 
 ```bash
 python scripts/council.py --doctor
 ```
 
-- Built-in zero-config auto-discovery works out of the box with no `--config`. You can optionally pin a specific template (`examples/council.openrouter.json`, `examples/council.cn-direct.json`, `examples/council.doubao-cli.json`, `examples/council.workbuddy-cli.json`, `examples/council.cli-and-ollama.json`) or save a static multi-seat `council.json` with `python scripts/council.py --init-doubao`.
-- By default, unconfigured seats are **auto-skipped** with a notice (pass `--strict` to fail if any requested seat is missing).
+- Built-in zero-config auto-discovery works out of the box with no `--config`. Pass `--verbose` only when troubleshooting missing seats. You can optionally pin a template (`examples/council.workbuddy-cli.json`, `examples/council.doubao-cli.json`, `examples/council.openrouter.json`, `examples/council.cn-direct.json`, `examples/council.cli-and-ollama.json`) or save a static config with `--init-doubao`.
+- By default, unconfigured seats are **auto-skipped** (pass `--strict` to fail if any requested seat is missing).
 
 ---
 
