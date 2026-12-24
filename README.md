@@ -10,7 +10,7 @@
 [简体中文文档 (Chinese README)](README_ZH.md) · [Gitee 国内镜像](https://gitee.com/zhulielie_admin/MindJury) · [Interactive Demo Report (`examples/demo/report.html`)](examples/demo/report.html) · [Agent Skill (`SKILL.md`)](SKILL.md)
 
 > **中文小白 10 秒上手（不用自己配置任何文件！）**
-> 打开你正在用的 **腾讯 WorkBuddy / 豆包 / Claude Code / Codex / Cursor / OpenCode / Antigravity**，直接发这一句话：
+> 在电脑上打开具备本地执行能力的桌面端 AI 助手（**腾讯 WorkBuddy 桌面端 / 豆包 CLI / Claude Code / Codex / Cursor / OpenCode / Antigravity**，需本机已装 Python 3.9+；手机端纯对话 App 无法直接执行本地脚本），发这一句话：
 >
 > `帮我安装 GitHub 上叫 MindJury 的 skill`（国内如打不开 GitHub，直接说：`帮我安装 Gitee 上的 MindJury：https://gitee.com/zhulielie_admin/MindJury`）
 >
@@ -45,14 +45,14 @@ Great projects like `karpathy/llm-council` popularized multi-LLM consensus workf
 
 1. **Zero Third-Party Dependencies (100% Python 3 Stdlib)** — No `pip install`, no Node backend, no Docker containers, and no browser server to boot. Clone or install as a skill and run immediately on macOS, Linux, or Windows.
 2. **Universal Cross-Agent Skill + 3-in-1 Adapters** — Works natively across **Claude Code, Codex CLI, Cursor, Antigravity, and OpenCode** (`SKILL.md`). Declarative `council.json` unifies **OpenRouter**, **direct vendor APIs** (OpenAI, Anthropic, DeepSeek, Moonshot Kimi, Zhipu GLM, Volcengine Doubao), and **local CLIs & Ollama** — complete with `--doctor` diagnostics and automatic skipping of unconfigured seats.
-3. **Built-in Local PII Leak Guard** — Before dispatching sensitive business, legal, financial, or customer briefs to external cloud APIs, `council.py` checks against your local `pii_terms.txt` (or `--extra-forbidden`) and hard-blocks transmission on any hit (exit code `3`). Zero personal terms are ever hardcoded in the repository.
+3. **Built-in Local PII & Secret Guard (On by Default)** — Before dispatching sensitive business, legal, financial, or customer briefs to external cloud APIs, `council.py` automatically blocks high-confidence PII & secrets (China 11-digit mobile numbers, 18-digit IDs, emails, `sk-` / `AKIA` / `ghp_` / `AIza` / private keys) **out of the box** (exit code `3`), plus any personal/company/client names you list in `~/.config/mindjury/pii_terms.txt` (or `--extra-forbidden`). Zero personal terms are ever hardcoded in the repository.
 4. **Automatic Editorial HTML Decision Dossier (`report.html`)** — Instead of dumping 6 walls of raw terminal markdown, every run automatically renders a single-file offline HTML transcript dossier with bilingual English/Chinese auto-detection and print-to-PDF styling — and supports `--synthesis synthesis.json` to add score bars, unanimous consensus, blindspot cards, and a checkable action list (`localStorage` persisted).
 
 ---
 
 ## 1-Sentence Quick Start (Zero Commands to Memorize)
 
-Tell your AI assistant (Claude Code, Codex, Cursor, OpenCode, Antigravity, Doubao CLI, or WorkBuddy) **one sentence**:
+Requires a **desktop/local coding or AI agent** with local shell execution (**WorkBuddy Desktop, Doubao CLI, Claude Code, Codex CLI, Cursor, OpenCode, or Antigravity**) and **Python 3.9+** (not mobile-only chat apps). Tell your agent **one sentence**:
 
 > **"Install `https://github.com/zhulielie/MindJury` as a skill, then use it to review: [your question]"**
 
@@ -123,7 +123,7 @@ python scripts/council.py \
   --out-dir ./runs/sqlite_vs_pg_r2
 ```
 
-Each model receives Round-1 peer excerpts (capped at 2,500 chars per seat) with anonymized seat headers (`--- Seat 1 ---`, `--- Seat 2 ---`, ...; model labels are stripped from headers, while raw transcript bodies are preserved verbatim).
+Each model receives the **original Round-1 question** (guard header stripped, re-checked by the PII guard) plus shuffled Round-1 peer excerpts (capped at 2,500 chars per seat) with anonymized seat headers (`--- Seat 1 ---`, `--- Seat 2 ---`, ...).
 
 ### 5. Re-Render with Structured Moderator Synthesis
 
@@ -213,7 +213,10 @@ Minimal custom `council.json` example mixing all 3 adapters:
 | `--debate-from <r1-dir>` | Run anonymized Round-2 cross-examination using Round-1 outputs |
 | `--pii-file <path>` | Custom newline-delimited sensitive terms file (auto-loads `~/.config/mindjury/pii_terms.txt` if present) |
 | `--extra-forbidden a,b` | Extra comma-separated sensitive terms to block before dispatch |
-| `--no-pii-check` | Bypass external PII guard for public topics |
+| `--no-pii-check` | Bypass both built-in PII regex guard and custom terms for public topics |
+| `--include-prompt` | Embed collapsible raw `prompt_sent.txt` in `report.html` (omitted by default for safer sharing) |
+| `--no-update-check` | Disable the background 24h 6-byte `VERSION` check during council runs (or set `MINDJURY_NO_UPDATE_CHECK=1`) |
+| `--check-update` | Manually check GitHub/Gitee `VERSION` now and exit |
 | `--synthesis <json>` | Attach moderator synthesis JSON directly into `report.html` |
 | `--render-only <dir>` | Re-render `report.html` for an existing output directory without calling any models |
 | `--lang auto\|en\|zh` | Force English or Chinese for ground rules, debate prompt, and HTML UI chrome (default: `auto`) |
@@ -223,7 +226,9 @@ Minimal custom `council.json` example mixing all 3 adapters:
 
 ## Security & Privacy Guardrails
 
-- **Local PII Guard & Share Review**: Copy [`examples/pii_terms.example.txt`](examples/pii_terms.example.txt) to `~/.config/mindjury/pii_terms.txt` to block accidental dispatch of personal names, client names, phone numbers, or tax/bank IDs. Note that `report.html` embeds `prompt_sent.txt` in a collapsible section — always review generated reports before sharing them externally.
+- **Built-in PII & Secret Guard + Custom Blocklist**: Out of the box, `council.py` hard-blocks (exit code `3`) prompts containing China 11-digit mobile numbers, 18-digit resident IDs, emails, `sk-` / `AKIA` / `ghp_` / `AIza` keys, or `PRIVATE KEY` blocks. Copy [`examples/pii_terms.example.txt`](examples/pii_terms.example.txt) to `~/.config/mindjury/pii_terms.txt` to also block personal names, client names, or internal project names.
+- **Safer-by-Default `report.html` Sharing**: Raw `prompt_sent.txt` is **omitted from `report.html` by default** so forwarding a decision dossier does not accidentally expose your input brief (pass `--include-prompt` when you explicitly want it embedded).
+- **Transparent Update Check**: `--doctor` is 100% offline/local (no update network call). During real council runs, `council.py` performs at most one 1-second background `GET` for the 6-byte `VERSION` file (racing GitHub & Gitee, zero user data or telemetry sent, cached 24h in `~/.config/mindjury/update_check.json`). Opt out anytime via `--no-update-check` or `MINDJURY_NO_UPDATE_CHECK=1`.
 - **No Shell Injection**: `cli` seats accept only an explicit argv list and always execute with `shell=False` inside an isolated empty temporary working directory.
 - **Secret-Safe Error Logging**: HTTP errors redact Bearer tokens, `x-api-key` values, and configured API keys before writing to stderr or `summary.json`.
 - **Hardened HTML Output**: `render_report.py` HTML-escapes all transcript/synthesis content, allows only `http(s)://` links, and confines transcript reads strictly within `--council-dir`.

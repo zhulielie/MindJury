@@ -27,7 +27,8 @@
         "codebuddy",
         "-p",
         "--tools",
-        ""
+        "",
+        "--no-session-persistence"
       ],
       "input_mode": "stdin",
       "output_mode": "stdout",

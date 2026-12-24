@@ -1127,7 +1127,12 @@ SVG_PRINT = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke=
 SVG_ALERT = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 9 0 4"/><path d="M12 17h.01"/><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg>'
 
 
-def build_html(council_dir: Path, synthesis: Dict[str, Any], lang: str = "auto") -> str:
+def build_html(
+    council_dir: Path,
+    synthesis: Dict[str, Any],
+    lang: str = "auto",
+    include_prompt: bool = False,
+) -> str:
     summary_path = council_dir / "summary.json"
     if not summary_path.exists():
         raise SystemExit(f"ERROR: summary.json not found in {council_dir}")
@@ -1166,7 +1171,11 @@ def build_html(council_dir: Path, synthesis: Dict[str, Any], lang: str = "auto")
         )
 
     prompt_file = council_dir / "prompt_sent.txt"
-    brief_text = prompt_file.read_text(encoding="utf-8-sig", errors="replace").strip() if prompt_file.exists() else ""
+    brief_text = (
+        prompt_file.read_text(encoding="utf-8-sig", errors="replace").strip()
+        if (include_prompt and prompt_file.exists())
+        else ""
+    )
 
     ok_cnt = summary.get("seats_succeeded", 0)
     req_cnt = summary.get("seats_requested", len(results))
@@ -1423,6 +1432,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--council-dir", required=True, help="Directory containing summary.json and <slug>.md files.")
     parser.add_argument("--synthesis", default="", help="Optional UTF-8 JSON file with structured synthesis.")
     parser.add_argument("--lang", choices=["auto", "en", "zh"], default="auto", help="Report UI language (default: auto).")
+    parser.add_argument("--include-prompt", action="store_true", help="Embed collapsible raw prompt_sent.txt in report.html (omitted by default for safer sharing).")
     parser.add_argument("--out", default="", help="Output HTML path (default: <council-dir>/report.html).")
     args = parser.parse_args(argv)
 
@@ -1435,7 +1445,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         synthesis = json.loads(syn_path.read_text(encoding="utf-8-sig", errors="replace"))
 
     out_path = Path(args.out).expanduser() if args.out else (council_dir / "report.html")
-    html_text = build_html(council_dir, synthesis, lang=args.lang)
+    html_text = build_html(council_dir, synthesis, lang=args.lang, include_prompt=args.include_prompt)
     out_path.write_text(html_text, encoding="utf-8")
     print(f"REPORT_HTML_READY: {out_path} ({len(html_text.encode('utf-8'))} bytes)")
     return 0

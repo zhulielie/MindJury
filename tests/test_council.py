@@ -202,6 +202,7 @@ class CouncilTestSuite(unittest.TestCase):
     def setUp(self) -> None:
         self.server.received_requests.clear()  # type: ignore[attr-defined]
         self.server.received_gets.clear()  # type: ignore[attr-defined]
+        council._CLI_AUTH_CACHE.clear()
         self._env_backup = os.environ.copy()
         os.environ["MINDJURY_NO_UPDATE_CHECK"] = "1"
 
@@ -952,7 +953,7 @@ class CouncilTestSuite(unittest.TestCase):
             self.assertEqual(rc, 0)
             self.assertTrue(out_cfg.exists())
             loaded, _ = council.load_config(str(out_cfg))
-            self.assertIn("workbuddy", loaded["seats"])
+            self.assertNotIn("workbuddy", loaded["seats"])
             self.assertEqual(len(loaded["presets"]["council"]), 6)
 
             # Second call without --force must fail cleanly (exit 2)
@@ -1035,7 +1036,233 @@ class CouncilTestSuite(unittest.TestCase):
         # 5. --version flag returns 0 cleanly
         rc_v, out_v, _ = self._run_cli(["--version"])
         self.assertEqual(rc_v, 0)
-        self.assertIn("MindJury v", out_v)
+        self.assertIn("MindJury v1.2.1", out_v)
+
+    def test_builtin_pii_guard_blocks_mobile_id_email_and_keys_by_default(self) -> None:
+        os.environ["PII_BUILTIN_KEY"] = "sk-builtin-key-test"
+        cfg = {
+            "default_preset": "one",
+            "presets": {"one": ["s1"]},
+            "seats": {
+                "s1": {
+                    "label": "Seat 1",
+                    "adapter": "openai-compat",
+                    "base_url": f"{self.base_url}/v1",
+                    "api_key_env": "PII_BUILTIN_KEY",
+                    "model": "mock-gpt",
+                }
+            },
+        }
+        cfg_path = self._write_config(cfg, "pii_builtin_cfg.json")
+
+        # Every high-confidence secret/PII sample must be blocked out of the box with ZERO pii_terms.txt
+        samples = [
+            ("CN_MOBILE", "Call customer at 13812345678 tomorrow", "13812345678"),
+            ("CN_ID_CARD", "Resident ID 32040219900101123X submitted", "32040219900101123X"),
+            ("EMAIL", "Reply to founder.private@example.com ASAP", "founder.private@example.com"),
+            ("API_KEY_SK", "My key is sk-proj-ABCDEFGHIJKLMNOPQRSTUVWXYZ123456", "ABCDEFGHIJKLMNOPQRSTUVWXYZ123456"),
+            ("AWS_ACCESS_KEY", "AWS AKIAIOSFODNN7EXAMPLE leaked", "AKIAIOSFODNN7EXAMPLE"),
+            ("GITHUB_TOKEN", "Token ghp_1234567890abcdefghij1234567890abcd", "1234567890abcdefghij"),
+            ("GOOGLE_API_KEY", "Key AIzaSyDaGmWKa4JsXZ-HjGw7ISLn_3namBGewQe", "AIzaSyDaGmWKa4JsXZ"),
+            ("PRIVATE_KEY", "-----BEGIN RSA PRIVATE KEY-----\nMIIE...", "-----BEGIN RSA PRIVATE KEY-----"),
+        ]
+        for expected_tag, prompt_txt, raw_secret in samples:
+            rc, _, err = self._run_cli(["--config", str(cfg_path), "--prompt", prompt_txt])
+            self.assertEqual(rc, 3, f"Expected exit 3 for {expected_tag}, got rc={rc} err={err}")
+            self.assertIn("PII_GUARD_BLOCKED", err)
+            self.assertIn(expected_tag, err)
+            self.assertNotIn(raw_secret, err)
+        self.assertEqual(len(self.server.received_requests), 0)  # type: ignore[attr-defined]
+
+        # Normal numeric prompt passes without false positives and sends MindJury/1.2.1 User-Agent
+        out_dir = self.tmp_path / "pii_clean_run"
+        rc_ok, _, err_ok = self._run_cli(
+            [
+                "--config",
+                str(cfg_path),
+                "--prompt",
+                "Should a 3-person team at 5000 DAU migrate in 2026?",
+                "--out-dir",
+                str(out_dir),
+            ]
+        )
+        self.assertEqual(rc_ok, 0, err_ok)
+        self.assertEqual(self.server.received_requests[0]["headers"].get("user-agent"), "MindJury/1.2.1")  # type: ignore[attr-defined]
+
+    def test_debate_from_includes_original_question_shuffles_and_rechecks_pii(self) -> None:
+        os.environ["DEBATE2_KEY"] = "sk-debate2-key"
+        r1_dir = self.tmp_path / "r1_with_orig"
+        r1_dir.mkdir(exist_ok=True)
+        (r1_dir / "prompt_sent.txt").write_text(
+            council.GUARD_HEADER_EN + "Should we price our B2B tool at $49/mo or $199/mo?",
+            encoding="utf-8",
+        )
+        (r1_dir / "a.md").write_text("Option A: start at $49/mo.", encoding="utf-8")
+        (r1_dir / "b.md").write_text("Option B: anchor at $199/mo.", encoding="utf-8")
+        (r1_dir / "summary.json").write_text(
+            json.dumps(
+                {
+                    "results": [
+                        {"slug": "a", "label": "BrandA", "ok": True, "md_path": "a.md"},
+                        {"slug": "b", "label": "BrandB", "ok": True, "md_path": "b.md"},
+                    ]
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        # Original question preserved, guard header stripped
+        debate_txt = council.build_debate_prompt(r1_dir, "Focus on churn.", shuffle_seats=False)
+        self.assertIn("[Original Round-1 Question]", debate_txt)
+        self.assertIn("price our B2B tool at $49/mo or $199/mo?", debate_txt)
+        self.assertNotIn("[Roundtable Ground Rules]", debate_txt)
+
+        # Round-2 PII guard blocks if Round-1 prompt_sent.txt contains a mobile number
+        r1_pii = self.tmp_path / "r1_pii"
+        r1_pii.mkdir(exist_ok=True)
+        (r1_pii / "prompt_sent.txt").write_text("Contact 13900001111 for deal terms.", encoding="utf-8")
+        (r1_pii / "a.md").write_text("Looks risky.", encoding="utf-8")
+        cfg = {
+            "default_preset": "one",
+            "presets": {"one": ["s1"]},
+            "seats": {
+                "s1": {
+                    "label": "S1",
+                    "adapter": "openai-compat",
+                    "base_url": f"{self.base_url}/v1",
+                    "api_key_env": "DEBATE2_KEY",
+                    "model": "mock-gpt",
+                }
+            },
+        }
+        cfg_path = self._write_config(cfg, "debate2_cfg.json")
+        rc_blk, _, err_blk = self._run_cli(["--config", str(cfg_path), "--debate-from", str(r1_pii)])
+        self.assertEqual(rc_blk, 3)
+        self.assertIn("CN_MOBILE", err_blk)
+
+    def test_html_report_omits_prompt_by_default_and_supports_include_prompt(self) -> None:
+        r_dir = self.tmp_path / "prompt_privacy_report"
+        r_dir.mkdir(exist_ok=True)
+        secret_brief = "INTERNAL_CONFIDENTIAL_BRIEF_MARKER_9988"
+        (r_dir / "prompt_sent.txt").write_text(secret_brief, encoding="utf-8")
+        (r_dir / "s1.md").write_text("### Seat 1\nVerdict: Keep it simple.", encoding="utf-8")
+        (r_dir / "summary.json").write_text(
+            json.dumps(
+                {
+                    "created_at": "2026-04-10T10:00:00",
+                    "mode": "round1",
+                    "total_elapsed_s": 1.0,
+                    "seats_requested": 1,
+                    "seats_succeeded": 1,
+                    "results": [{"slug": "s1", "label": "S1", "ok": True, "elapsed_s": 1.0, "chars": 30, "md_path": "s1.md"}],
+                }
+            ),
+            encoding="utf-8",
+        )
+        # Default build_html omits raw prompt_sent.txt
+        html_default = render_report.build_html(r_dir, {"title": "Privacy Check"}, lang="en")
+        self.assertNotIn(secret_brief, html_default)
+
+        # Opt-in include_prompt=True embeds it
+        html_with = render_report.build_html(r_dir, {"title": "Privacy Check"}, lang="en", include_prompt=True)
+        self.assertIn(secret_brief, html_with)
+
+    def test_cli_auth_probe_blocks_unauthenticated_and_windows_cmd_stub(self) -> None:
+        from unittest import mock
+
+        # 1. Logged-out doubao CLI must NOT falsely show READY
+        doubao_seat = {
+            "label": "Doubao CLI",
+            "adapter": "cli",
+            "command": ["doubao", "-p", "-"],
+            "input_mode": "stdin",
+            "output_mode": "jsonl",
+        }
+        logged_out_proc = mock.Mock(returncode=1, stdout="未登录，请运行 doubao login", stderr="")
+        with mock.patch("scripts.council.resolve_cli_executable" if "scripts.council" in sys.modules else "council.resolve_cli_executable", return_value="/usr/bin/doubao"), mock.patch(
+            "subprocess.run", return_value=logged_out_proc
+        ):
+            st = council.check_seat_readiness("doubao-cli", doubao_seat)
+        self.assertFalse(st["ready"])
+        self.assertIn("not logged in", st["detail"])
+
+        # 2. Real Windows .cmd wrapper stub (with decoy extensionless POSIX shim + empty "" arg + UTF-8 stdin)
+        if os.name == "nt":
+            stub_dir = self.tmp_path / "win_cmd_stub"
+            stub_dir.mkdir(exist_ok=True)
+            # Extensionless shim (what npm drops alongside .cmd)
+            shim = stub_dir / "fakecli"
+            shim.write_text("#!/bin/sh\necho wrong\n", encoding="utf-8")
+            # Real Windows .cmd wrapper forwarding stdin + args to python
+            cmd_stub = stub_dir / "fakecli.cmd"
+            py_exe = sys.executable
+            cmd_stub.write_text(
+                f'@echo off\r\n"{py_exe}" -c "import sys; data=sys.stdin.read(); print(\'CMD_OK:\' + str(len(sys.argv)-1) + \':\' + repr(sys.argv[1:]) + \':\' + data.strip())" %*\r\n',
+                encoding="utf-8",
+            )
+            resolved = council.resolve_cli_executable(str(shim))
+            self.assertIsNotNone(resolved)
+            self.assertTrue(str(resolved).lower().endswith(".cmd"))
+
+            cfg = {
+                "default_preset": "one",
+                "presets": {"one": ["win_cmd"]},
+                "seats": {
+                    "win_cmd": {
+                        "label": "Win CMD Stub",
+                        "adapter": "cli",
+                        "command": [str(shim), "-p", "--tools", "", "--no-session-persistence"],
+                        "input_mode": "stdin",
+                        "output_mode": "stdout",
+                    }
+                },
+            }
+            cfg_path = self._write_config(cfg, "win_cmd_cfg.json")
+            out_dir = self.tmp_path / "run_win_cmd"
+            rc, _, err = self._run_cli(
+                [
+                    "--config",
+                    str(cfg_path),
+                    "--prompt",
+                    "Windows CMD test 正常中文",
+                    "--out-dir",
+                    str(out_dir),
+                    "--no-guard-header",
+                    "--no-html",
+                ]
+            )
+            self.assertEqual(rc, 0, err)
+            out_md = (out_dir / "win_cmd.md").read_text(encoding="utf-8")
+            self.assertIn("CMD_OK:", out_md)
+            self.assertIn("--no-session-persistence", out_md)
+            self.assertIn("Windows CMD test", out_md)
+
+    def test_doctor_makes_zero_update_network_calls(self) -> None:
+        os.environ.pop("MINDJURY_NO_UPDATE_CHECK", None)
+        os.environ["DOC_KEY"] = "sk-doc-key"
+        cfg = {
+            "default_preset": "one",
+            "presets": {"one": ["s1"]},
+            "seats": {
+                "s1": {
+                    "label": "S1",
+                    "adapter": "openai-compat",
+                    "base_url": f"{self.base_url}/v1",
+                    "api_key_env": "DOC_KEY",
+                    "model": "mock-gpt",
+                }
+            },
+        }
+        cfg_path = self._write_config(cfg, "doc_offline_cfg.json")
+        orig_urls = council.UPDATE_VERSION_URLS
+        try:
+            council.UPDATE_VERSION_URLS = (f"{self.base_url}/VERSION_NEW",)
+            rc, out, _ = self._run_cli(["--config", str(cfg_path), "--doctor"])
+            self.assertEqual(rc, 0)
+            self.assertIn("READY", out)
+            self.assertEqual(len(self.server.received_gets), 0)  # type: ignore[attr-defined]
+        finally:
+            council.UPDATE_VERSION_URLS = orig_urls
 
 
 if __name__ == "__main__":

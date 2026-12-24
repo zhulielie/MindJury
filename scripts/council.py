@@ -12,6 +12,7 @@ import argparse
 import concurrent.futures
 import json
 import os
+import random
 import re
 import shutil
 import signal
@@ -29,7 +30,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 REPO_VERSION_FILE = SCRIPT_DIR.parent / "VERSION"
-APP_VERSION = "1.2.0"
+APP_VERSION = "1.2.1"
 DEFAULT_USER_CONFIG = Path.home() / ".config" / "mindjury" / "council.json"
 LEGACY_USER_CONFIG = Path.home() / ".config" / "multi-ai-council" / "council.json"
 DEFAULT_USER_PII_FILE = Path.home() / ".config" / "mindjury" / "pii_terms.txt"
@@ -42,6 +43,23 @@ UPDATE_VERSION_URLS: Tuple[str, ...] = (
 )
 UPDATE_CHECK_TTL_S = 86400
 VALID_SLUG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+
+# Built-in high-confidence PII & credential patterns blocked by default before cloud dispatch
+BUILTIN_PII_PATTERNS: Tuple[Tuple[str, re.Pattern], ...] = (
+    ("CN_MOBILE", re.compile(r"(?<!\d)1[3-9]\d{9}(?!\d)")),
+    (
+        "CN_ID_CARD",
+        re.compile(r"(?<!\d)[1-9]\d{5}(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx](?!\d)"),
+    ),
+    ("EMAIL", re.compile(r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}(?![A-Za-z0-9._%+-])")),
+    ("API_KEY_SK", re.compile(r"\bsk-(?:proj-|ant-|or-v1-)?[A-Za-z0-9_-]{20,}\b")),
+    ("AWS_ACCESS_KEY", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
+    ("GITHUB_TOKEN", re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b|\bgithub_pat_[A-Za-z0-9_]{20,}\b")),
+    ("GOOGLE_API_KEY", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")),
+    ("PRIVATE_KEY", re.compile(r"-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP )?PRIVATE KEY-----")),
+)
+
+_CLI_AUTH_CACHE: Dict[str, Tuple[Optional[bool], str]] = {}
 
 GUARD_HEADER_EN = """[Roundtable Ground Rules]
 1. Do not invoke external tools, browse the web, execute commands, or read/write files. Answer directly in plain Markdown text.
@@ -503,6 +521,102 @@ def check_tcp_reachable(url: str, timeout_s: float = 1.2) -> Tuple[bool, str]:
         return False, f"No server listening on {host}:{port}"
 
 
+def resolve_cli_executable(exe: str) -> Optional[str]:
+    """Resolve a CLI executable safely across POSIX and Windows (preferring .exe/.cmd/.bat over extensionless shims)."""
+    if not exe or not exe.strip():
+        return None
+    cand_path = Path(exe)
+    if cand_path.is_file():
+        if os.name == "nt" and cand_path.suffix.lower() in ("", ".ps1"):
+            for ext in (".exe", ".cmd", ".bat"):
+                sib = cand_path.with_suffix(ext)
+                if sib.is_file():
+                    return str(sib)
+        return str(cand_path)
+    resolved = shutil.which(exe)
+    if not resolved:
+        return None
+    if os.name == "nt":
+        rp = Path(resolved)
+        if rp.suffix.lower() in ("", ".ps1"):
+            for ext in (".exe", ".cmd", ".bat"):
+                sib = rp.with_suffix(ext)
+                if sib.is_file():
+                    return str(sib)
+    return resolved
+
+
+def check_cli_auth_status(resolved_exe: str, seat_cfg: Dict[str, Any]) -> Tuple[Optional[bool], str]:
+    """
+    Check authentication readiness for CLIs with a fast non-interactive status probe.
+    Returns (True, detail), (False, reason), or (None, detail) when offline auth verification is unavailable.
+    """
+    stem = Path(resolved_exe).stem.lower()
+    auth_cmd: Optional[List[str]] = None
+    if isinstance(seat_cfg.get("auth_check"), list) and seat_cfg["auth_check"]:
+        auth_cmd = [
+            resolved_exe if i == 0 and tok == seat_cfg["command"][0] else str(tok)
+            for i, tok in enumerate(seat_cfg["auth_check"])
+        ]
+    elif stem == "doubao":
+        auth_cmd = [resolved_exe, "auth", "status"]
+
+    if auth_cmd:
+        cache_key = "\0".join(auth_cmd)
+        if cache_key in _CLI_AUTH_CACHE:
+            return _CLI_AUTH_CACHE[cache_key]
+        try:
+            proc = subprocess.run(
+                auth_cmd,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=5,
+                shell=False,
+            )
+            combined = ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()
+            low = combined.lower()
+            logged_out = (
+                proc.returncode != 0
+                or "未登录" in combined
+                or "not logged in" in low
+                or "unauthenticated" in low
+                or "login required" in low
+                or "please login" in low
+            )
+            if logged_out:
+                res: Tuple[Optional[bool], str] = (False, f"CLI '{Path(resolved_exe).name}' installed, not logged in")
+            else:
+                res = (True, f"CLI ready ({Path(resolved_exe).name}, signed in)")
+        except Exception:
+            res = (None, f"CLI found ({Path(resolved_exe).name}; auth verified on first run)")
+        _CLI_AUTH_CACHE[cache_key] = res
+        return res
+
+    # Fast local credential signals for other well-known CLIs (never false-negative when absent)
+    if stem == "codebuddy":
+        if os.environ.get("CODEBUDDY_API_KEY", "").strip():
+            return True, f"CLI ready ({Path(resolved_exe).name}, CODEBUDDY_API_KEY set)"
+        cb_dir = Path(os.environ.get("CODEBUDDY_CONFIG_DIR") or (Path.home() / ".codebuddy"))
+        if (cb_dir / "settings.json").is_file() or (cb_dir / "auth.json").is_file():
+            return True, f"CLI ready ({Path(resolved_exe).name})"
+        return None, f"CLI found ({Path(resolved_exe).name}; sign in if first run)"
+
+    if stem == "codex":
+        if os.environ.get("OPENAI_API_KEY", "").strip() or (Path.home() / ".codex" / "auth.json").is_file():
+            return True, f"CLI ready ({Path(resolved_exe).name})"
+        return None, f"CLI found ({Path(resolved_exe).name}; sign in if first run)"
+
+    if stem == "claude":
+        if os.environ.get("ANTHROPIC_API_KEY", "").strip() or (Path.home() / ".claude" / ".credentials.json").is_file():
+            return True, f"CLI ready ({Path(resolved_exe).name})"
+        return None, f"CLI found ({Path(resolved_exe).name}; sign in if first run)"
+
+    return None, f"CLI found ({Path(resolved_exe).name})"
+
+
 def check_seat_readiness(slug: str, seat_cfg: Dict[str, Any]) -> Dict[str, Any]:
     """Inspect whether a seat is ready to run (env var, CLI binary, or local TCP server)."""
     adapter = seat_cfg["adapter"]
@@ -593,7 +707,7 @@ def check_seat_readiness(slug: str, seat_cfg: Dict[str, Any]) -> Dict[str, Any]:
 
     cmd = seat_cfg["command"]
     exe = cmd[0]
-    resolved = shutil.which(exe) or (exe if Path(exe).is_file() else None)
+    resolved = resolve_cli_executable(exe)
     if not resolved:
         return {
             "slug": slug,
@@ -615,13 +729,24 @@ def check_seat_readiness(slug: str, seat_cfg: Dict[str, Any]) -> Dict[str, Any]:
             "detail": f"CLI found, missing env {key_env}",
             "hint": custom_hint or f"Set environment variable {key_env}",
         }
+    auth_ok, auth_detail = check_cli_auth_status(resolved, seat_cfg)
+    if auth_ok is False:
+        return {
+            "slug": slug,
+            "label": label,
+            "adapter": adapter,
+            "model": model,
+            "ready": False,
+            "detail": auth_detail,
+            "hint": custom_hint or f"Sign in to '{exe}' before running",
+        }
     return {
         "slug": slug,
         "label": label,
         "adapter": adapter,
         "model": model,
         "ready": True,
-        "detail": f"CLI found ({Path(resolved).name})",
+        "detail": auth_detail,
         "hint": "",
     }
 
@@ -656,19 +781,36 @@ def load_pii_terms(pii_file: str, extra_forbidden: str) -> List[str]:
     return list(dict.fromkeys(terms))
 
 
-def check_pii(text: str, terms: List[str]) -> List[str]:
-    if not terms:
-        return []
-    text_lower = text.lower()
+def check_pii(text: str, terms: List[str], include_builtin: bool = True) -> List[str]:
+    """Return masked descriptions of any built-in high-confidence PII/secrets or custom term matches."""
     hits: List[str] = []
-    for term in terms:
-        if term.isascii():
-            if term.lower() in text_lower:
-                hits.append(term)
-        else:
-            if term in text:
-                hits.append(term)
+    if include_builtin:
+        for label, pat in BUILTIN_PII_PATTERNS:
+            m = pat.search(text)
+            if m:
+                hits.append(f"{label}:{mask_term(m.group(0))}")
+    if terms:
+        text_lower = text.lower()
+        for term in terms:
+            if term.isascii():
+                if term.lower() in text_lower:
+                    hits.append(mask_term(term))
+            else:
+                if term in text:
+                    hits.append(mask_term(term))
     return hits
+
+
+def strip_guard_header(text: str) -> str:
+    """Strip prepended MindJury ground-rules header when reusing prompt_sent.txt in Round 2."""
+    cleaned = text.lstrip("\ufeff")
+    for hdr in (GUARD_HEADER_ZH, GUARD_HEADER_EN):
+        if cleaned.startswith(hdr):
+            return cleaned[len(hdr) :].strip()
+        stripped_hdr = hdr.strip()
+        if cleaned.startswith(stripped_hdr):
+            return cleaned[len(stripped_hdr) :].strip()
+    return cleaned.strip()
 
 
 def resolve_safe_md_path(base_dir: Path, raw_md_path: str, slug: str) -> Optional[Path]:
@@ -694,8 +836,13 @@ def resolve_safe_md_path(base_dir: Path, raw_md_path: str, slug: str) -> Optiona
     return None
 
 
-def build_debate_prompt(prev_dir: Path, followup_text: str, lang: str = "auto") -> str:
-    """Build a Round-2 cross-examination prompt with anonymized peer headers (Seat 1, Seat 2...)."""
+def build_debate_prompt(
+    prev_dir: Path,
+    followup_text: str,
+    lang: str = "auto",
+    shuffle_seats: bool = True,
+) -> str:
+    """Build a Round-2 cross-examination prompt with original Round-1 question & shuffled anonymized peer headers."""
     summary_path = prev_dir / "summary.json"
     entries: List[str] = []
     if summary_path.exists():
@@ -718,18 +865,30 @@ def build_debate_prompt(prev_dir: Path, followup_text: str, lang: str = "auto") 
     if not entries:
         raise SystemExit(f"ERROR: No valid Round-1 markdown outputs found in {prev_dir}")
 
-    sample = followup_text + "\n" + "\n".join(e[:400] for e in entries)
+    if shuffle_seats and len(entries) > 1:
+        random.shuffle(entries)
+
+    orig_question = ""
+    orig_prompt_file = prev_dir / "prompt_sent.txt"
+    if orig_prompt_file.is_file():
+        orig_question = strip_guard_header(
+            orig_prompt_file.read_text(encoding="utf-8-sig", errors="replace")
+        )[:4000]
+
+    sample = orig_question + "\n" + followup_text + "\n" + "\n".join(e[:400] for e in entries)
     resolved_lang = detect_language(sample, lang)
 
     if resolved_lang == "zh":
         parts = [
             "【二轮交叉辩论任务】",
-            "以下是上一轮圆桌会诊中各位匿名同行的独立观点（席位标题已隐去模型品牌名）。请完成三件事（总字数控制在 500–700 字）：",
+            "以下是首轮原始议题及上一轮匿名同行的独立观点（席位标题已隐去模型品牌名并随机打乱顺序）。请完成三件事（总字数控制在 500–700 字）：",
             "1. 【点名挑刺】：明确指出至少 1–2 个席位观点里的盲区、过度乐观或过度保守之处，并给出理由；",
             "2. 【修正立场】：哪些席位提到了你没想到的关键点？吸收后你的最终建议有哪些调整？",
             "3. 【收敛行动】：给出未来 7–30 天最该优先落地的 1–2 个动作。",
             "",
         ]
+        if orig_question:
+            parts.extend(["【首轮原始议题】", orig_question, ""])
         if followup_text.strip():
             parts.extend(["【主持人本轮追问 / 新增事实】", followup_text.strip(), ""])
         parts.append("【第一轮各匿名席位观点摘录】")
@@ -741,15 +900,17 @@ def build_debate_prompt(prev_dir: Path, followup_text: str, lang: str = "auto") 
 
     parts = [
         "[Round-2 Cross-Examination Debate]",
-        "Below are Round-1 perspectives from independent peer reviewers with model labels removed from seat headers. Please respond concisely (350-550 words) covering:",
+        "Below is the original Round-1 question followed by peer excerpts with model labels removed and seat order shuffled. Please respond concisely (350-550 words) covering:",
         "1. Direct Critique: Challenge at least 1-2 specific peer arguments (cite Seat N) that have blindspots, weak assumptions, or misplaced optimism/pessimism.",
         "2. Updated Position: Which peer insight changed your thinking, and how does your recommendation shift?",
         "3. Converged Action Plan: Name the single highest-leverage 1-2 actions for the next 7-30 days.",
         "",
     ]
+    if orig_question:
+        parts.extend(["[Original Round-1 Question]", orig_question, ""])
     if followup_text.strip():
         parts.extend(["[Moderator Follow-up / New Context]", followup_text.strip(), ""])
-    parts.append("[Round-1 Peer Excerpts (Anonymized Headers)]")
+    parts.append("[Round-1 Peer Excerpts (Anonymized & Shuffled)]")
     for idx, txt in enumerate(entries, 1):
         parts.append(f"--- Seat {idx} ---")
         parts.append(txt[:2500])
@@ -854,7 +1015,7 @@ def run_openai_compat(
     headers: Dict[str, str] = {
         "Content-Type": "application/json",
         "Accept": "application/json",
-        "User-Agent": "MindJury/1.1",
+        "User-Agent": f"MindJury/{get_current_version()}",
     }
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
@@ -919,7 +1080,7 @@ def run_anthropic(
         "Accept": "application/json",
         "x-api-key": api_key,
         "anthropic-version": str(seat_cfg.get("anthropic_version", "2023-06-01")),
-        "User-Agent": "MindJury/1.1",
+        "User-Agent": f"MindJury/{get_current_version()}",
     }
     for k, v in (seat_cfg.get("extra_headers") or {}).items():
         headers[str(k)] = str(v)
@@ -1003,7 +1164,7 @@ def run_cli_adapter(
 ) -> Tuple[int, str, str]:
     cmd_template: List[str] = seat_cfg["command"]
     exe = cmd_template[0]
-    resolved_exe = shutil.which(exe) or (exe if Path(exe).is_file() else None)
+    resolved_exe = resolve_cli_executable(exe)
     if not resolved_exe:
         return -2, "", f"CLI executable '{exe}' not found in PATH."
 
@@ -1074,6 +1235,12 @@ def run_cli_adapter(
         text = parse_generic_jsonl(stdout_txt) or stdout_txt
     else:
         text = stdout_txt
+
+    if rc != 0:
+        combined_err = (stderr_txt + " " + stdout_txt).lower()
+        if any(tok in combined_err for tok in ("not logged in", "unauthorized", "401", "login required", "please login")) or "未登录" in (stderr_txt + stdout_txt):
+            hint = str(seat_cfg.get("hint") or f"Sign in to '{exe}'")
+            stderr_txt = f"AUTH_REQUIRED ({hint}): {stderr_txt or stdout_txt[:200]}"
 
     return rc, text.strip(), stderr_txt
 
@@ -1270,7 +1437,7 @@ def select_doubao_council_seats(models: List[Dict[str, Any]], max_seats: int = 6
 
 def discover_local_doubao_seats(timeout_s: int = 8) -> Dict[str, Dict[str, Any]]:
     """Silently discover multi-vendor seats from local `doubao model list` when logged in."""
-    doubao_bin = shutil.which("doubao")
+    doubao_bin = resolve_cli_executable("doubao")
     if not doubao_bin:
         return {}
     try:
@@ -1375,7 +1542,7 @@ def select_workbuddy_council_seats(model_ids: List[str], max_seats: int = 6) -> 
 
 def discover_local_workbuddy_seats(timeout_s: int = 10) -> Dict[str, Dict[str, Any]]:
     """Silently discover multi-vendor seats from local `codebuddy --help` when installed."""
-    cb_bin = shutil.which("codebuddy")
+    cb_bin = resolve_cli_executable("codebuddy")
     if not cb_bin:
         return {}
     try:
@@ -1404,7 +1571,7 @@ def run_init_workbuddy(out_config: str, force: bool = False) -> int:
     if target.exists() and not force:
         print(f"ERROR: Target config already exists: {target} (pass --force to overwrite).", file=sys.stderr)
         return 2
-    cb_bin = shutil.which("codebuddy")
+    cb_bin = resolve_cli_executable("codebuddy")
     if not cb_bin:
         print(
             "ERROR: 'codebuddy' CLI not found in PATH.\n"
@@ -1431,7 +1598,7 @@ def run_init_workbuddy(out_config: str, force: bool = False) -> int:
     print(f"INIT_WORKBUDDY_OK: Wrote {len(seat_slugs)} WorkBuddy CLI seat(s) to {target}")
     for slug in seat_slugs:
         print(f"  - {slug:10s} | {seats[slug]['label']:28s} | {seats[slug]['model']}")
-    print(f"\nNext step: python scripts/council.py --config \"{target}\" --doctor")
+    print(f"\nNext step: python \"{SCRIPT_DIR / 'council.py'}\" --config \"{target}\" --doctor")
     return 0
 
 
@@ -1441,7 +1608,7 @@ def run_init_doubao(out_config: str, force: bool = False) -> int:
     if target.exists() and not force:
         print(f"ERROR: Target config already exists: {target} (pass --force to overwrite).", file=sys.stderr)
         return 2
-    doubao_bin = shutil.which("doubao")
+    doubao_bin = resolve_cli_executable("doubao")
     if not doubao_bin:
         print(
             "ERROR: 'doubao' CLI not found in PATH.\n"
@@ -1481,33 +1648,21 @@ def run_init_doubao(out_config: str, force: bool = False) -> int:
         )
         return 1
 
-    # Also include optional WorkBuddy CLI seat if user installs @tencent-ai/codebuddy-code
     seat_slugs = list(seats.keys())
-    all_seats = dict(seats)
-    all_seats["workbuddy"] = {
-        "label": "WorkBuddy CLI (CodeBuddy)",
-        "adapter": "cli",
-        "command": ["codebuddy", "-p", "--tools", ""],
-        "input_mode": "stdin",
-        "output_mode": "stdout",
-        "hint": "Optional: npm i -g @tencent-ai/codebuddy-code && codebuddy",
-    }
-
     cfg = {
         "default_preset": "council",
         "presets": {
             "council": seat_slugs,
-            "all": seat_slugs + ["workbuddy"],
         },
-        "seats": all_seats,
+        "seats": seats,
     }
     validate_config(cfg, str(target))
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(f"INIT_DOUBAO_OK: Wrote {len(seat_slugs)} Doubao CLI seat(s) (+ optional WorkBuddy) to {target}")
+    print(f"INIT_DOUBAO_OK: Wrote {len(seat_slugs)} Doubao CLI seat(s) to {target}")
     for slug in seat_slugs:
         print(f"  - {slug:10s} | {seats[slug]['label']:24s} | {seats[slug]['model']}")
-    print(f"\nNext step: python scripts/council.py --config \"{target}\" --doctor")
+    print(f"\nNext step: python \"{SCRIPT_DIR / 'council.py'}\" --config \"{target}\" --doctor")
     return 0
 
 
@@ -1529,15 +1684,28 @@ def parse_semver(version_str: str) -> Optional[Tuple[int, ...]]:
     return tuple(int(p) for p in s.split("."))
 
 
+def _fetch_remote_version(cand_url: str, cur_str: str, timeout_s: float) -> Optional[str]:
+    try:
+        req = urllib.request.Request(cand_url, headers={"User-Agent": f"MindJury/{cur_str}"})
+        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+            raw = resp.read(64).decode("utf-8", errors="ignore").strip()
+        if parse_semver(raw):
+            return raw.lstrip("vV")
+    except Exception:
+        return None
+    return None
+
+
 def check_for_updates(
     cache_path: Optional[Path] = None,
     url: Optional[str] = None,
     urls: Optional[Tuple[str, ...]] = None,
-    timeout_s: float = 2.0,
+    timeout_s: float = 1.0,
     disabled: bool = False,
+    force: bool = False,
 ) -> Optional[str]:
-    """Privacy-safe, 24h-cached version check against GitHub (with Gitee mirror fallback). Never raises."""
-    if disabled or os.environ.get("MINDJURY_NO_UPDATE_CHECK", "").strip().lower() in ("1", "true", "yes"):
+    """Privacy-safe, 24h-cached version check racing GitHub + Gitee mirrors concurrently. Never raises."""
+    if not force and (disabled or os.environ.get("MINDJURY_NO_UPDATE_CHECK", "").strip().lower() in ("1", "true", "yes")):
         return None
     cur_str = get_current_version()
     cur_ver = parse_semver(cur_str)
@@ -1547,26 +1715,35 @@ def check_for_updates(
     cpath = cache_path if cache_path is not None else DEFAULT_UPDATE_CACHE
     now = time.time()
     latest_str: Optional[str] = None
-    try:
-        if cpath.exists():
-            cached = json.loads(cpath.read_text(encoding="utf-8", errors="ignore"))
-            if isinstance(cached, dict) and (now - float(cached.get("checked_at", 0))) < UPDATE_CHECK_TTL_S:
-                latest_str = str(cached.get("latest") or "").strip() or None
-    except Exception:
-        latest_str = None
+    if not force:
+        try:
+            if cpath.exists():
+                cached = json.loads(cpath.read_text(encoding="utf-8", errors="ignore"))
+                if isinstance(cached, dict) and (now - float(cached.get("checked_at", 0))) < UPDATE_CHECK_TTL_S:
+                    latest_str = str(cached.get("latest") or "").strip() or None
+        except Exception:
+            latest_str = None
 
     if latest_str is None:
         target_urls: Tuple[str, ...] = urls if urls is not None else ((url,) if url else UPDATE_VERSION_URLS)
-        for cand_url in target_urls:
+        if len(target_urls) == 1:
+            latest_str = _fetch_remote_version(target_urls[0], cur_str, timeout_s)
+        elif len(target_urls) > 1:
+            ex = concurrent.futures.ThreadPoolExecutor(max_workers=len(target_urls))
+            futs = [ex.submit(_fetch_remote_version, u, cur_str, timeout_s) for u in target_urls]
             try:
-                req = urllib.request.Request(cand_url, headers={"User-Agent": f"MindJury/{cur_str}"})
-                with urllib.request.urlopen(req, timeout=timeout_s) as resp:
-                    raw = resp.read(64).decode("utf-8", errors="ignore").strip()
-                if parse_semver(raw):
-                    latest_str = raw.lstrip("vV")
-                    break
+                for fut in concurrent.futures.as_completed(futs, timeout=timeout_s + 0.3):
+                    try:
+                        val = fut.result()
+                    except Exception:
+                        val = None
+                    if val:
+                        latest_str = val
+                        break
             except Exception:
-                continue
+                pass
+            finally:
+                ex.shutdown(wait=False)
         try:
             cpath.parent.mkdir(parents=True, exist_ok=True)
             cpath.write_text(
@@ -1592,7 +1769,12 @@ def print_update_notice(latest: Optional[str]) -> None:
         )
 
 
-def generate_html_report(out_dir: Path, synthesis_path: str = "", lang: str = "auto") -> Optional[Path]:
+def generate_html_report(
+    out_dir: Path,
+    synthesis_path: str = "",
+    lang: str = "auto",
+    include_prompt: bool = False,
+) -> Optional[Path]:
     """Invoke sibling render_report.py to create <out-dir>/report.html."""
     if str(SCRIPT_DIR) not in sys.path:
         sys.path.insert(0, str(SCRIPT_DIR))
@@ -1604,7 +1786,7 @@ def generate_html_report(out_dir: Path, synthesis_path: str = "", lang: str = "a
         if not sp.exists():
             raise SystemExit(f"ERROR: Synthesis JSON not found: {sp}")
         synthesis = json.loads(sp.read_text(encoding="utf-8-sig", errors="replace"))
-    html_text = render_report.build_html(out_dir, synthesis, lang=lang)
+    html_text = render_report.build_html(out_dir, synthesis, lang=lang, include_prompt=include_prompt)
     report_path = out_dir / "report.html"
     report_path.write_text(html_text, encoding="utf-8")
     return report_path
@@ -1650,16 +1832,26 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--render-only", type=str, default="", help="Re-render report.html for an existing output dir without calling models.")
     parser.add_argument("--lang", choices=["auto", "en", "zh"], default="auto", help="Language for guard header, debate instructions, and HTML report.")
     parser.add_argument("--no-html", action="store_true", help="Skip automatic report.html generation.")
+    parser.add_argument("--include-prompt", action="store_true", help="Embed collapsible raw prompt_sent.txt in report.html (omitted by default for safer sharing).")
     parser.add_argument("--no-guard-header", action="store_true", help="Do not prepend read-only pure-text roundtable ground rules.")
     parser.add_argument("--pii-file", type=str, default="", help="Path to newline-delimited sensitive terms file for PII guard.")
     parser.add_argument("--extra-forbidden", type=str, default="", help="Comma-separated extra terms to block via PII guard.")
-    parser.add_argument("--no-pii-check", action="store_true", help="Disable external PII guard for this run.")
-    parser.add_argument("--no-update-check", action="store_true", help="Disable the 24h lightweight GitHub VERSION update check.")
+    parser.add_argument("--no-pii-check", action="store_true", help="Disable both built-in PII regex guard and custom terms for this run.")
+    parser.add_argument("--no-update-check", action="store_true", help="Disable the background 24h lightweight VERSION update check.")
+    parser.add_argument("--check-update", action="store_true", help="Check GitHub/Gitee VERSION right now and exit.")
     parser.add_argument("--version", action="store_true", help="Print installed MindJury version and exit.")
     args = parser.parse_args(argv)
 
     if args.version:
         print(f"MindJury v{get_current_version()}")
+        return 0
+
+    if args.check_update:
+        latest = check_for_updates(force=True, timeout_s=3.0)
+        if latest:
+            print_update_notice(latest)
+        else:
+            print(f"MindJury v{get_current_version()} is up to date.")
         return 0
 
     if args.init_doubao:
@@ -1669,7 +1861,7 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     if args.render_only.strip():
         target = Path(args.render_only).expanduser().resolve()
-        report_path = generate_html_report(target, args.synthesis, lang=args.lang)
+        report_path = generate_html_report(target, args.synthesis, lang=args.lang, include_prompt=args.include_prompt)
         print(f"REPORT_HTML_READY: {report_path}")
         return 0
 
@@ -1725,9 +1917,7 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     if args.doctor:
         filter_seats = requested_seats if (args.models.strip() or args.preset.strip()) else None
-        rc_doc = run_doctor(cfg, cfg_source, filter_seats, strict=args.strict, verbose=args.verbose)
-        print_update_notice(check_for_updates(disabled=args.no_update_check))
-        return rc_doc
+        return run_doctor(cfg, cfg_source, filter_seats, strict=args.strict, verbose=args.verbose)
 
     # Read prompt input
     raw_prompt = ""
@@ -1739,7 +1929,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         raw_prompt = pf.read_text(encoding="utf-8-sig", errors="replace").strip()
     elif args.prompt:
         raw_prompt = args.prompt.strip()
-    elif not sys.stdin.isatty():
+    elif not args.debate_from and not sys.stdin.isatty():
         raw_prompt = read_stdin_utf8()
 
     if args.debate_from:
@@ -1754,14 +1944,13 @@ def main(argv: Optional[List[str]] = None) -> int:
     guard = GUARD_HEADER_ZH if resolved_lang == "zh" else GUARD_HEADER_EN
     full_prompt = body if args.no_guard_header else (guard + body)
 
-    # External PII Guard
+    # Local PII & Secret Guard (built-in high-confidence regex + custom terms)
     if not args.no_pii_check:
         pii_terms = load_pii_terms(args.pii_file, args.extra_forbidden)
-        hits = check_pii(full_prompt, pii_terms)
+        hits = check_pii(full_prompt, pii_terms, include_builtin=True)
         if hits:
-            masked = [mask_term(h) for h in hits]
             print(
-                f"PII_GUARD_BLOCKED: Prompt matched {len(hits)} forbidden term(s) ({', '.join(masked)}). "
+                f"PII_GUARD_BLOCKED: Prompt matched {len(hits)} sensitive item(s) ({', '.join(hits)}). "
                 "Sanitize your prompt or pass --no-pii-check for public topics.",
                 file=sys.stderr,
             )
@@ -1830,7 +2019,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     update_latest: Optional[str] = None
     try:
         with concurrent.futures.ThreadPoolExecutor(max_workers=len(ready_seats) + 1) as ex:
-            update_fut = ex.submit(check_for_updates, None, None, UPDATE_VERSION_URLS, 2.0, args.no_update_check)
+            update_fut = ex.submit(check_for_updates, None, None, UPDATE_VERSION_URLS, 1.0, args.no_update_check, False)
             fut_map = {
                 ex.submit(
                     run_one_seat,
@@ -1871,7 +2060,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                     flush=True,
                 )
             try:
-                update_latest = update_fut.result(timeout=0.5)
+                update_latest = update_fut.result(timeout=0.1)
             except Exception:
                 update_latest = None
     finally:
@@ -1896,7 +2085,7 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     report_path: Optional[Path] = None
     if summary["seats_succeeded"] > 0 and not args.no_html:
-        report_path = generate_html_report(out_dir, args.synthesis, lang=args.lang)
+        report_path = generate_html_report(out_dir, args.synthesis, lang=args.lang, include_prompt=args.include_prompt)
 
     print(
         f"\nCOUNCIL_DONE: {summary['seats_succeeded']}/{summary['seats_attempted']} succeeded "
